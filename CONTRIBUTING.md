@@ -2,6 +2,12 @@
 
 `SPEC.md` says what Saarbar does, `README.md` and `guide/` how to run it, and `design/design-system.md` how it looks.  A change updates the ones it touches, in the same commit.
 
+Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
+
+## Issues
+
+Anyone may open an issue, from its template, to report a bug or suggest a change: CanaryTech maintains Saarbar and answers them.  A vulnerability in Saarbar itself is reported privately instead, as `SECURITY.md` says.  Pull requests come from the contributors we work with; if you would like to contribute code, say so in an issue first.
+
 ## Building
 
 You need Go at the version `go.mod` names, and `git`.  Nothing else builds the server: the web assets are plain files embedded in the binary, with no front-end build step.
