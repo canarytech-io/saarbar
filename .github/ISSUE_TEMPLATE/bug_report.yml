@@ -1,0 +1,47 @@
+name: Bug report
+description: Saarbar does something it should not, or fails to do what SPEC.md says.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A vulnerability in Saarbar itself goes to private reporting, not here: see `SECURITY.md`.
+        Leave tokens, keys and private repository names out of what you paste.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you saw, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to reproduce it
+      description: The steps, the request or the page, and the configuration keys involved.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The short commit `/healthz` reports, and osv-scanner's version if a check is involved.
+      placeholder: "1226d56, osv-scanner 2.5.1"
+    validations:
+      required: true
+  - type: dropdown
+    id: runs
+    attributes:
+      label: How it runs
+      options:
+        - The container image
+        - Built from source
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: The lines of the server's log around the problem.
+      render: text

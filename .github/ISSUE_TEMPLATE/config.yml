@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a vulnerability in Saarbar
+    url: https://github.com/canarytech-io/saarbar/security/advisories/new
+    about: Privately, as SECURITY.md says, not in a public issue.
+  - name: Read the guide
+    url: https://github.com/canarytech-io/saarbar/tree/main/guide
+    about: Running it, access, checks, threats, models, notifications and Claude Code.

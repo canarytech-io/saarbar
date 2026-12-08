@@ -9,6 +9,12 @@
 </p>
 
 <p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/canarytech-io/saarbar" alt="Licence: MIT"></a>
+  <a href="go.mod"><img src="https://img.shields.io/github/go-mod/go-version/canarytech-io/saarbar" alt="Go version"></a>
+  <a href="#from-claude-code-and-other-agents"><img src="https://img.shields.io/badge/MCP-server-blue" alt="MCP server"></a>
+</p>
+
+<p align="center">
   <a href="#quick-start">Quick start</a> ·
   <a href="#a-look-around">A look around</a> ·
   <a href="#documentation">Documentation</a> ·
@@ -41,6 +47,32 @@ evidence can be relied on, lets people triage it per project, and tells them wha
   webhooks: at once for what is serious, in a daily digest for the rest.
 - **Answers** through dashboards, a JSON API, an MCP server for Claude Code, and questions
   answered from its own evidence, citing it.
+
+## Beside what you may already use
+
+| If you use | it gives you | Saarbar adds |
+|---|---|---|
+| osv-scanner | what a checkout installs, and what is known against it, when you run it | runs it on every branch you name, on a period or when a pipeline asks; keeps each check and says what changed; and between checks matches new advisories, known exploitation and articles against what each branch installs |
+| Dependabot alerts | alerts on the default branch of a GitHub repository | any branch, release branches included; repositories elsewhere, and images, through their SBOM; triage per project, on your own server |
+| Dependency-Track | a portfolio of SBOMs, analysed against vulnerability sources | checks the repositories themselves, with no SBOM to produce first; ranks each threat by how far the evidence goes on each branch; and reads Dependency-Track's projects, so the two run together |
+
+It is one Go binary that keeps its data in SQLite, with osv-scanner beside it; the threat
+graph can live in a PostgreSQL of yours instead.
+
+## From Claude Code and other agents
+
+Saarbar is an MCP server.  Connect Claude Code, Codex or any MCP client with a personal
+token, made in the dashboard, and ask what reaches your branches:
+
+```sh
+claude mcp add --transport http --scope user saarbar https://saarbar.example.org/mcp \
+  --header "Authorization: Bearer sbr_…"
+```
+
+Seven tools read: `findings`, `packages`, `threats`, `threat`, `alerts`, `advisories` and
+`articles`.  `check` queues a check, and `ask` answers a question from the evidence, citing
+it.  Two skills built on them list a branch's vulnerabilities and fix them in a pull
+request.  See [Claude Code](guide/claude-code.md).
 
 ## A look around
 
@@ -147,7 +179,8 @@ The server also explains itself: **glossary** and **API**, under **help** in eve
 sidebar, define the terms the pages use and list every route, the MCP tools and the skills.
 
 [`SPEC.md`](SPEC.md) says exactly what Saarbar does, [`CONTRIBUTING.md`](CONTRIBUTING.md) how
-to take part, [`SECURITY.md`](SECURITY.md) how to report a vulnerability, and
+to take part, [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) how we treat each other,
+[`SECURITY.md`](SECURITY.md) how to report a vulnerability, and
 [`design/design-system.md`](design/design-system.md) how the pages look.
 
 ## How it is made

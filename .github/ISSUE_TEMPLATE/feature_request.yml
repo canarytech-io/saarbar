@@ -1,0 +1,21 @@
+name: Feature request
+description: Something Saarbar should check, watch, rank, tell or answer.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What you need
+      description: The problem you have today, and who has it.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What you propose
+      description: How Saarbar could answer it, in its pages, its API, its MCP tools or its configuration.
+  - type: textarea
+    id: meanwhile
+    attributes:
+      label: What you do meanwhile
+      description: Another tool, a script, or nothing.
