@@ -1990,7 +1990,8 @@ ever answered, logged or recorded; the settings show a token's or a password's l
 characters, when it is at least sixteen long, and a key's SHA256 fingerprint.  They reach git
 through its environment and a directory only the server's user reads, removed once git is
 done: a basic authorization configured for the repository's own origin alone, which no
-other host receives, and never the organization's token; or the key, with `ssh` told to read
+other host receives, and never the organization's token; git follows no redirect with it, so
+a repository that answers with one is refused rather than its credentials sent on; or the key, with `ssh` told to read
 no configuration of the machine's and no agent.
 
 The SSH host's keys are trusted at the first contact and kept, and every later contact is

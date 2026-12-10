@@ -94,11 +94,17 @@ func (a Auth) open() (*session, error) {
 }
 
 // header is the environment that has git send a basic authorization to origin alone.
+//
+// git sends an extra header on every request of a fetch, the ones a redirect leads to
+// included, whatever host they reach: so it follows no redirect, and a repository that
+// moved is refused rather than handing its credentials to wherever it points.
 func header(origin, basic string) []string {
 	return []string{
-		"GIT_CONFIG_COUNT=1",
+		"GIT_CONFIG_COUNT=2",
 		"GIT_CONFIG_KEY_0=http." + origin + ".extraheader",
 		"GIT_CONFIG_VALUE_0=Authorization: Basic " + basic,
+		"GIT_CONFIG_KEY_1=http.followRedirects",
+		"GIT_CONFIG_VALUE_1=false",
 	}
 }
 
