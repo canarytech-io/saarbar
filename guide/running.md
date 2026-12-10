@@ -151,7 +151,9 @@ articles:
 ```
 
 It publishes no port, refuses the addresses of its own network for whatever a page leads
-it to, and reads one page at a time.  Its image is about 1.5 GB.  These sites turn
+it to, and reads one page at a time.  Its own network is all it knows of: to refuse the
+public address of the host it runs on too, which a page could otherwise reach, name it in
+`BROWSER_REFUSE` in the service's environment, with any other network, comma-separated.  Its image is about 1.5 GB.  These sites turn
 programs away on purpose: read what they publish for everyone, at the pace a person would.
 
 To build an image without starting it:

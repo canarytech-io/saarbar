@@ -8,15 +8,24 @@ GET /healthz answers 200 while the browser runs.
 
 The service reads whatever a page leads to, so it refuses every address of this machine or
 its network, for the page asked for, each redirect, and everything the page loads: a page
-cannot lead it to Ollama, to Saarbar or to a cloud's metadata service.  It serves one page
-at a time: the article watch asks for few, one after the other.
+cannot lead it to Ollama, to Saarbar or to a cloud's metadata service.  The browser reaches
+the network through a proxy of the service's own, on 127.0.0.1, which resolves each host
+once, refuses it unless every address is outside, and connects to the address it checked:
+a name that answers another address the second time it is asked leads nowhere new, and a
+WebSocket or a service worker's request, which no route of the browser sees, is held to
+the same rule.  BROWSER_REFUSE names more networks to refuse, comma-separated, such as the
+public address of the host the service runs on.  It serves one page at a time: the article
+watch asks for few, one after the other.
 """
 
 import ipaddress
 import json
 import os
+import selectors
 import socket
+import socketserver
 import sys
+import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import urlsplit
 
@@ -29,27 +38,53 @@ SKIPPED = {"image", "media", "font"}
 SHARED = ipaddress.ip_network("100.64.0.0/10")
 
 
+def networks(text):
+    """The networks named in text, comma-separated: an address alone is a network of one."""
+    return [ipaddress.ip_network(n.strip(), strict=False) for n in text.split(",") if n.strip()]
+
+
+REFUSED = networks(os.environ.get("BROWSER_REFUSE", ""))
+
+
 class Refused(Exception):
     """An address this service will not read, with why."""
 
 
-def outside(host, resolve=socket.getaddrinfo):
-    """Whether every address a host name resolves to is outside this machine and network."""
+def inside(ip):
+    """Whether an address is of this machine, its network, or one refused besides."""
+    if getattr(ip, "ipv4_mapped", None):
+        ip = ip.ipv4_mapped
+    return (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast
+            or ip.is_unspecified or ip.is_reserved or ip in SHARED
+            or any(ip.version == n.version and ip in n for n in REFUSED))
+
+
+def addresses(host, resolve=socket.getaddrinfo, refuse=inside):
+    """The addresses a host name resolves to, once, when every one of them is outside."""
     if not host:
-        return False
+        raise Refused("no host")
     try:
         infos = resolve(host, None)
-    except OSError:
-        return False
-    if not infos:
-        return False
+    except OSError as e:
+        raise Refused(f"{host} does not resolve: {e}") from None
+    found = []
     for info in infos:
         ip = ipaddress.ip_address(info[4][0].split("%")[0])
-        if getattr(ip, "ipv4_mapped", None):
-            ip = ip.ipv4_mapped
-        if (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast
-                or ip.is_unspecified or ip.is_reserved or ip in SHARED):
-            return False
+        if refuse(ip):
+            raise Refused(f"{host} is an address of this network or of this machine")
+        if ip not in found:
+            found.append(ip)
+    if not found:
+        raise Refused(f"{host} resolves to nothing")
+    return found
+
+
+def outside(host, resolve=socket.getaddrinfo):
+    """Whether every address a host name resolves to is outside this machine and network."""
+    try:
+        addresses(host, resolve)
+    except Refused:
+        return False
     return True
 
 
@@ -62,22 +97,119 @@ def check(url, resolve=socket.getaddrinfo):
         raise Refused(f"{parts.hostname} is an address of this network or of this machine")
 
 
+class Egress(socketserver.ThreadingTCPServer):
+    """The browser's one way out: an HTTP proxy on 127.0.0.1.  For each connection it
+    resolves the host once, refuses it unless every address is outside, and connects to an
+    address it checked, so that what the browser reaches is what was checked.  It tunnels
+    HTTPS and WebSockets with CONNECT, and forwards plain HTTP one request a connection."""
+
+    daemon_threads = True
+    allow_reuse_address = True
+
+    def __init__(self, resolve=socket.getaddrinfo, refuse=inside):
+        self.resolve, self.refuse = resolve, refuse
+        super().__init__(("127.0.0.1", 0), EgressHandler)
+
+    @property
+    def address(self):
+        return "http://127.0.0.1:%d" % self.server_address[1]
+
+    def connect(self, host, port):
+        last = None
+        for ip in addresses(host, self.resolve, self.refuse):
+            try:
+                return socket.create_connection((str(ip), port), timeout=TIMEOUT_MS / 1000)
+            except OSError as e:
+                last = e
+        raise Refused(f"{host}:{port} does not answer: {last}")
+
+
+def hostport(target, default):
+    """The host and port of a CONNECT's target or of a URL's netloc, brackets taken off."""
+    parts = urlsplit("//" + target)
+    return parts.hostname or "", parts.port or default
+
+
+def pipe(a, b):
+    """Copies each way between two sockets until one of them closes."""
+    with selectors.DefaultSelector() as sel:
+        sel.register(a, selectors.EVENT_READ, b)
+        sel.register(b, selectors.EVENT_READ, a)
+        while True:
+            events = sel.select(timeout=TIMEOUT_MS / 1000)
+            if not events:
+                return
+            for key, _ in events:
+                data = key.fileobj.recv(1 << 16)
+                if not data:
+                    return
+                key.data.sendall(data)
+
+
+class EgressHandler(socketserver.StreamRequestHandler):
+    # Unbuffered: whatever follows the head, a body or a TLS hello, stays in the socket
+    # for pipe to pass on.
+    rbufsize = 0
+
+    def refuse(self, status, why):
+        body = why.encode()
+        self.wfile.write(b"HTTP/1.1 %d Refused\r\nContent-Type: text/plain\r\n"
+                         b"Content-Length: %d\r\nConnection: close\r\n\r\n%s"
+                         % (status, len(body), body))
+
+    def handle(self):
+        self.connection.settimeout(TIMEOUT_MS / 1000)
+        try:
+            method, target, version = self.rfile.readline(8192).decode("latin-1").split()
+            head = []
+            while True:
+                line = self.rfile.readline(8192)
+                if line in (b"\r\n", b"\n", b""):
+                    break
+                head.append(line)
+                if len(head) > 200:
+                    raise ValueError("too long a head")
+        except (ValueError, OSError):
+            return
+        try:
+            if method == "CONNECT":
+                upstream = self.server.connect(*hostport(target, 443))
+                self.wfile.write(b"HTTP/1.1 200 Connection established\r\n\r\n")
+            else:
+                parts = urlsplit(target)
+                if parts.scheme != "http":
+                    raise Refused(f"{target!r} is not an http address")
+                upstream = self.server.connect(*hostport(parts.netloc, 80))
+                path = (parts.path or "/") + ("?" + parts.query if parts.query else "")
+                kept = [h for h in head if not h.lower().startswith((b"proxy-", b"connection:"))]
+                upstream.sendall(f"{method} {path} {version}\r\n".encode("latin-1") + b"".join(kept)
+                                 + b"Connection: close\r\n\r\n")
+        except Refused as e:
+            self.server_log(f"refused {method} {target}: {e}")
+            self.refuse(403, str(e))
+            return
+        with upstream:
+            try:
+                pipe(self.connection, upstream)
+            except OSError:
+                pass
+
+    def server_log(self, text):
+        sys.stderr.write("browser: " + text + "\n")
+
+
 class Reader:
     """One browser, kept running, and a fresh context for each page."""
 
     def __init__(self, browser):
         self.browser = browser
-        self.seen = {}
-
-    def allowed(self, url):
-        host = urlsplit(url).hostname or ""
-        if host not in self.seen:
-            self.seen[host] = outside(host)
-        return self.seen[host]
 
     def guard(self, route):
+        # The proxy holds every request to the outside; this turns away early, and with a
+        # reason in the log, what the page loads that it has no need of or that the proxy
+        # would refuse anyway.
         request = route.request
-        if request.resource_type in SKIPPED or not self.allowed(request.url):
+        if request.resource_type in SKIPPED or not outside(urlsplit(request.url).hostname or ""):
             route.abort()
         else:
             route.continue_()
@@ -164,11 +296,33 @@ class Handler(BaseHTTPRequestHandler):
         sys.stderr.write("browser: " + (format % args) + "\n")
 
 
-def main():
+# Everything goes through the proxy, the machine's own addresses included, which Firefox
+# would otherwise reach directly; WebRTC, which no proxy carries, is off, and nothing is looked
+# up or fetched ahead of the page asking.
+PREFS = {
+    "network.proxy.allow_hijacking_localhost": True,
+    "network.proxy.no_proxies_on": "",
+    "network.proxy.socks_remote_dns": True,
+    "network.dns.disablePrefetch": True,
+    "network.prefetch-next": False,
+    "network.http.speculative-parallel-limit": 0,
+    "media.peerconnection.enabled": False,
+}
+
+
+def launch(egress):
+    """The browser, its every request through egress."""
     from camoufox.sync_api import Camoufox
 
     # A virtual display: a headless browser is easier to tell from a person's.
-    with Camoufox(headless="virtual") as browser:
+    return Camoufox(headless="virtual", proxy={"server": egress.address}, block_webrtc=True,
+                    firefox_user_prefs=PREFS)
+
+
+def main():
+    egress = Egress()
+    threading.Thread(target=egress.serve_forever, daemon=True).start()
+    with launch(egress) as browser:
         Handler.reader = Reader(browser)
         server = HTTPServer(("0.0.0.0", PORT), Handler)
         sys.stderr.write(f"browser: listening on :{PORT}\n")

@@ -504,7 +504,12 @@ Firefox that such sites let in, loads the page, waits out its challenge, and ans
 feed as it came or the page as the browser holds it.  A page that is not there, a 404, is
 not asked of it.  The service reads whatever a page leads to, so it refuses every address
 of its own machine and network, for the page, each redirect and everything the page loads,
-and it loads no image, media or font.  It runs beside the server under the compose file's
+and it loads no image, media or font.  The browser reaches the network only through a proxy
+of the service's own, which resolves each host once, refuses it unless every address is
+outside, and connects to the address it checked: a name that answers another address when
+asked again leads nowhere new, and a WebSocket or a service worker is held to the same rule.
+WebRTC is off.  `BROWSER_REFUSE`, comma-separated networks, refuses more, such as the
+public address of the host it runs on.  It runs beside the server under the compose file's
 `browser` profile, `POST /fetch {"url"}`, one page at a time; adding a source checks its
 feed the same way.
 
