@@ -8,7 +8,7 @@
 {{define "weekly-body"}}
 <p class="page-intro">What the article watch read in the week of {{.Days}}, Monday to Monday in UTC.</p>
 <nav class="week-nav inset" aria-label="weeks">
-  <a class="btn" href="/reports/weekly?week={{.Previous}}{{if .Preview}}&amp;view=public{{end}}" rel="prev">← {{.Previous}}</a>
+  {{if .Previous}}<a class="btn" href="/reports/weekly?week={{.Previous}}{{if .Preview}}&amp;view=public{{end}}" rel="prev">← {{.Previous}}</a>{{else}}<span class="muted">the oldest week shown</span>{{end}}
   <h2 class="sub-title">{{.Week}}</h2>
   {{if .Next}}<a class="btn" href="/reports/weekly?week={{.Next}}{{if .Preview}}&amp;view=public{{end}}" rel="next">{{.Next}} →</a>{{else}}<span class="muted">this week, so far</span>{{end}}
   {{if .Open}}<a class="btn quiet" href="/reports/weekly?week={{.Week}}&amp;view=public">as anyone sees it</a>{{end}}

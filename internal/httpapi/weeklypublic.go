@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 	"sync"
@@ -11,6 +12,20 @@ import (
 
 // publicFor is how long a visitor's report is kept before it is built again.
 const publicFor = 5 * time.Minute
+
+// publicWeeks is how many weeks back a visitor may read, this one included.  Each week a
+// visitor asks for is read from the store and kept a while, so the weeks are bounded:
+// without, anyone could have the server build and keep a report for every week since
+// year one.
+const publicWeeks = 53
+
+var errOldWeek = errors.New("a visitor reads the weeks of the last year alone")
+
+// oldestPublic is the first week a visitor may read, now.
+func oldestPublic(now time.Time) time.Time {
+	this, _ := weekStart("", now)
+	return this.AddDate(0, 0, -7*(publicWeeks-1))
+}
 
 // openToAnyone reports whether a request that brought no credentials may go on all the
 // same: the weekly report's page, when the configuration opens it, the stylesheets and
@@ -58,6 +73,9 @@ func (s *Server) publicReport(from, now time.Time) (WeeklyReport, error) {
 		return report, err
 	}
 	report.Counts, report.Before, report.Matches = WeekCounts{}, WeekCounts{}, nil
+	if !from.After(oldestPublic(now)) {
+		report.Previous = ""
+	}
 	if c.reports == nil {
 		c.reports = map[string]cachedReport{}
 	}
@@ -82,6 +100,10 @@ func (s *Server) handlePublicWeeklyReport(w http.ResponseWriter, r *http.Request
 	}
 	if from.After(now) {
 		s.fail(w, http.StatusBadRequest, errFutureWeek)
+		return
+	}
+	if from.Before(oldestPublic(now)) {
+		s.fail(w, http.StatusBadRequest, errOldWeek)
 		return
 	}
 	report, err := s.publicReport(from, now)
