@@ -21,10 +21,7 @@
   <a href="SPEC.md">Specification</a>
 </p>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="guide/images/dashboard-dark.webp">
-  <img src="guide/images/dashboard-light.webp" alt="The dashboard: every monitored branch in a card per project, each with its findings by severity, under tiles counting the threats, the known exploited, those of high maturity, the open alerts and what is not triaged yet.">
-</picture>
+<img src="guide/images/dashboard-light.webp" alt="The dashboard: every monitored branch in a card per project, each with its findings by severity, a row of filters over each card's branches, under tiles counting the threats, the known exploited, those of high maturity, the open alerts and what is not triaged yet.">
 
 It checks the branches of your repositories with [osv-scanner](https://github.com/google/osv-scanner),
 on a period or when a pipeline asks, and monitors from their SBOM what it cannot clone, such
@@ -77,8 +74,8 @@ request.  See [Claude Code](guide/claude-code.md).
 ## A look around
 
 The screenshots show Saarbar watching public repositories of
-[OWASP Juice Shop](https://github.com/juice-shop), and follow your system's light or dark
-theme, as the pages do.
+[OWASP Juice Shop](https://github.com/juice-shop), in the light theme; the pages follow
+your system's light or dark theme.
 
 ### A branch, check by check
 
@@ -87,10 +84,15 @@ ecosystem, version, advisory, source or summary, with the version that fixes eac
 likely it is to be exploited, under a timeline of its checks.  A check can be read
 again as it was, compared with the one before, or downloaded as a CycloneDX or SPDX SBOM.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="guide/images/branch-dark.webp">
-  <img src="guide/images/branch-light.webp" alt="A branch's page: its findings by severity, a timeline of its checks drawing the count of each severity, and the vulnerable packages with the version installed, the version that fixes them, their EPSS and the lockfile they come from.">
-</picture>
+<img src="guide/images/branch-light.webp" alt="A branch's page: its findings by severity, a timeline of its checks drawing the count of each severity, and one table of its findings, each with its package, ecosystem, the version installed and the one that fixes it, its advisory and EPSS, its lockfile and summary, under a row of filters.">
+
+### What an SBOM holds
+
+Any check, or an SBOM uploaded, opens as what it holds: its components in rings around what
+it describes, each coloured by the worst vulnerability found in it, beside the components,
+the vulnerabilities and the licences in tables of their own.
+
+<img src="guide/images/sbom-light.webp" alt="The SBOM uploaded for juicy-statistics: 458 components and 58 vulnerabilities found by the check, its dependencies drawn ring by ring around the application, each under what depends on it, most in the clean colour and the vulnerable ones in the colour of their severity, under tabs for the dependencies, components, vulnerabilities and licences.">
 
 ### Every threat, once
 
@@ -99,10 +101,7 @@ advisory, the exploitation feeds or an article.  Each carries its maturity, the 
 reaches, its likelihood of exploitation and where its triage stands, and filters narrow it
 to what is exploited, under an alert, or not triaged yet.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="guide/images/threats-dark.webp">
-  <img src="guide/images/threats-light.webp" alt="The threats page, most severe first: each row a CVE with its severity, title, maturity, the branches it reaches, its EPSS and its status, under filters for the exploited, open alerts, the untriaged, the unconfirmed, the unread and the followed.">
-</picture>
+<img src="guide/images/threats-light.webp" alt="The threats page, most severe first: each row a CVE with its severity, title, maturity, the branches it reaches, its EPSS and its status, under filters for the exploited, open alerts, the untriaged, the unconfirmed, the unread and the followed.">
 
 ### The graph
 
@@ -110,10 +109,7 @@ The graph follows a threat from the ecosystem through the package to every repos
 reaches.  Beside this flow, a branch's paths lead from its packages through their threats to
 the upgrades that clear them, and a network lays out every relationship.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="guide/images/flow-dark.webp">
-  <img src="guide/images/flow-light.webp" alt="The graph's flow: the vulnerabilities of every branch run from their ecosystem, npm or Go, through the affected packages to the repositories that install them, each band coloured by severity.">
-</picture>
+<img src="guide/images/flow-light.webp" alt="The graph's flow: the vulnerabilities of every branch run from their ecosystem, npm here, through the affected packages to the repositories that install them, each band coloured by severity.">
 
 ## Quick start
 
