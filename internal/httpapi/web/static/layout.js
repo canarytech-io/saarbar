@@ -69,18 +69,27 @@ async function projectsWith(permission) {
   const select = document.getElementById("theme");
   const root = document.documentElement;
   const preferred = matchMedia("(prefers-color-scheme: dark)");
-  select.value = storedTheme || "";
+  // show reads the stored choice again and puts it on the page and in the select.  It runs
+  // whenever the page is shown, for a page the back button brings back was drawn under the
+  // choice of its time, and whenever another tab changes the choice.  A select that names a
+  // theme other than the page's ignores a choice of the theme it names, which sends no change.
+  const show = () => {
+    try { storedTheme = localStorage.getItem("theme"); } catch {}
+    select.value = storedTheme || "";
+    root.dataset.theme = storedTheme || (preferred.matches ? "dark" : "light");
+  };
+  show();
   select.addEventListener("change", () => {
     storedTheme = select.value;
     try {
       if (storedTheme) localStorage.setItem("theme", storedTheme);
       else localStorage.removeItem("theme");
     } catch {}
-    root.dataset.theme = storedTheme || (preferred.matches ? "dark" : "light");
+    show();
   });
-  preferred.addEventListener("change", (e) => {
-    if (!storedTheme) root.dataset.theme = e.matches ? "dark" : "light";
-  });
+  preferred.addEventListener("change", show);
+  addEventListener("pageshow", show);
+  addEventListener("storage", (e) => { if (e.key === "theme" || e.key === null) show(); });
 })();
 
 // Under 900px the sidebar is a bar at the top, and its button opens and closes the menu.
