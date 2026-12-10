@@ -204,7 +204,7 @@ for a in "$@"; do
   esac
 done
 echo "args: $*" >> "` + log + `"
-echo "key: $key $(stat -c %a "$key") $(cat "$key" | head -1)" >> "` + log + `"
+echo "key: $key $(stat -c %a "$key" 2>/dev/null || stat -f %Lp "$key") $(cat "$key" | head -1)" >> "` + log + `"
 case "$strict" in
   accept-new) grep -q "^example.org " "$kh" || echo "example.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeHostKeyForTests" >> "$kh";;
   yes) grep -q "^example.org " "$kh" || { echo "Host key verification failed." >&2; exit 255; };;
