@@ -10,6 +10,7 @@ This document describes the styles of the global dashboard (`global.html`) and o
 - `internal/httpapi/web/static/themes/dark-blue.css`
 - `internal/httpapi/web/static/themes/dark-green.css`
 - `internal/httpapi/web/static/themes/light-green.css`
+- `internal/httpapi/web/static/themes/saarbar.css`
 - `internal/httpapi/web/static/themes/light-slate.css`
 - `internal/httpapi/web/static/themes/dark-slate.css`
 - `internal/httpapi/web/templates/layout.html`
@@ -24,7 +25,7 @@ This document describes the styles of the global dashboard (`global.html`) and o
 
 Every value is quoted as written in the CSS.
 
-The sections up to [Components](#components) hold the settings common to all themes.  [Light theme](#light-theme), [Dark theme](#dark-theme), [Light-liquid theme](#light-liquid-theme), [Light-skill theme](#light-skill-theme), [Dark-blue theme](#dark-blue-theme), [Dark-green theme](#dark-green-theme) and [Light-green theme](#light-green-theme) hold the values specific to each: the colours, the material of the floating windows, the look of the buttons, and the page and header backgrounds.  `light-slate` and `dark-slate` declare the same tokens, and have no table here: their files are the record of their values.
+The sections up to [Components](#components) hold the settings common to all themes.  [Light theme](#light-theme), [Dark theme](#dark-theme), [Light-liquid theme](#light-liquid-theme), [Light-skill theme](#light-skill-theme), [Dark-blue theme](#dark-blue-theme), [Dark-green theme](#dark-green-theme) and [Light-green theme](#light-green-theme) hold the values specific to each: the colours, the material of the floating windows, the look of the buttons, and the page and header backgrounds.  `light-slate`, `dark-slate` and `saarbar` declare the same tokens, and have no table here: their files are the record of their values.  `saarbar` is the app's icon as a page: its near-black for the ground, its lime for the accent, its violet for the links and the low level, and its pink for the critical level and a link under the pointer.
 
 ## Theme
 
@@ -41,6 +42,7 @@ Each theme is a file under `static/themes/`.  The file declares `color-scheme` a
 - `themes/light-green.css`: `:root[data-theme="light-green"]`
 - `themes/light-slate.css`: `:root[data-theme="light-slate"]`
 - `themes/dark-slate.css`: `:root[data-theme="dark-slate"]`
+- `themes/saarbar.css`: `:root[data-theme="saarbar"]`
 
 `layout.html` links every theme file, light first, then `app.css`, through its `stylesheets` template, which the sign-in page uses too.  The themes are listed once, as `themeNames` in `internal/httpapi/dashboard.go`: the links, the picker's options and a test that every file is listed come from it.  The rules of `app.css` refer to the tokens only.
 
@@ -48,7 +50,7 @@ A root without `data-theme` takes the light theme.
 
 ### Storage
 
-The choice is stored in `localStorage` under the key `theme`, with the value `light`, `dark`, `light-slate`, `dark-slate`, `light-liquid`, `light-skill`, `dark-blue`, `dark-green` or `light-green`.
+The choice is stored in `localStorage` under the key `theme`, with the value `light`, `dark`, `light-slate`, `dark-slate`, `light-liquid`, `light-skill`, `dark-blue`, `dark-green`, `light-green` or `saarbar`.
 
 `theme-init.js`, the one script that blocks, in the `<head>` of every page, sets `data-theme` on `<html>` before the page paints: to the stored choice, else to `dark` or `light` from the browser preference (`prefers-color-scheme`).
 
@@ -68,6 +70,7 @@ The picker is `<select id="theme">` in the reader's menu at the foot of the side
 - `dark-blue`
 - `dark-green`
 - `light-green`
+- `saarbar`
 
 A change sets `data-theme` and stores the choice.
 
@@ -234,6 +237,7 @@ Each theme sets the text that reads on a level's fill, on the red of a button th
 | dark-blue | `#1c1c1a` | `#1c1c1a` | `#1c1c1a` | `#1c1c1a` | `#1c1c1a` | `#1c1c1a` | `#fff` | `#f0c545` | `#f5bbbd` |
 | dark-green | `#1c1c1a` | `#1c1c1a` | `#1c1c1a` | `#1c1c1a` | `#1c1c1a` | `#1c1c1a` | `#fff` | `#f0b241`, `#936410` in the boxes | `#f4a9ab`, `#b15053` in the boxes |
 | light-green | `#1c1c1a` | `#1c1c1a` | `#1c1c1a` | `#1c1c1a` | `#1c1c1a` | `#1c1c1a` | `#fff` | `#ffe4a8`, `#936410` in the boxes | `#ffdcdc`, `#b15053` in the boxes |
+| saarbar | `#1c1c1a` | `#1c1c1a` | `#1c1c1a` | `#1c1c1a` | `#fff` | `#1c1c1a` | `#1c1c1a` | `#ffc24d` | `#ff7a6b` |
 
 ## Shared tokens
 

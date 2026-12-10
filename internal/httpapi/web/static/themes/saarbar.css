@@ -1,0 +1,90 @@
+/* The saarbar theme: the app's icon as a page.  Its black is the ground, its violet the
+   links and the lowest level, its lime the accent, and its pink the critical level and a link
+   under the pointer; boxes and buttons are rounded as the icon's tile and discs are.  The
+   comments of the light theme state the roles of the tokens. */
+:root[data-theme="saarbar"] {
+  color-scheme: dark;
+  --bg:    #0b0b0f;
+  --fg:    #f1eeff;
+  --muted: #a49fbd;
+  --line:  #2a2738;
+  --card:  #14131b;
+
+  --critical: #ff6ec7;
+  --high:     #ff7a6b;
+  --medium:   #ffc24d;
+  --low:      #c4b5ff;
+  --unknown:  #6f6b80;
+
+  --accent: #d6ff4f;
+  --accent-tint: color-mix(in srgb, var(--accent) 16%, transparent);
+  --link: #c4b5ff;
+  --link-hover: #ffb8e0;
+  --tab-on-bg: var(--accent-tint);
+  --on-border: var(--accent);
+  /* The icon's lime, darkened to sit behind the levels as the clean part of a ring. */
+  --clean:  #6b8c1c;
+  --clean-text: #d6ff4f;
+  --red-text: #ff7a6b;
+  --medium-text: #ffc24d;
+  --high-text:   #ff7a6b;
+  --on-critical: #1c1c1a;
+  --on-high:     #1c1c1a;
+  --on-medium:   #1c1c1a;
+  --on-low:      #1c1c1a;
+  --on-unknown:  #fff;
+  --on-danger:   #1c1c1a;
+  --on-failure:  #1c1c1a;
+  --failure: #ff8a80;
+  --warning-bg: #3a2f10;
+  --warning-fg: #f5e3a8;
+
+  --float-bg: #17161f;
+  /* The tooltips: the page, lightened toward the violet. */
+  --tip-bg: #221f2d;
+  --float-blur: none;
+  --float-shadow: 0 8px 24px rgb(0 0 0 / .55);
+  --float-border: var(--line);
+  --float-field-bg: var(--bg);
+  --placeholder: #6f6b80;
+  --float-hover-bg: var(--accent-tint);
+  --float-hover-fg: var(--fg);
+  --radius-float: 16px;
+  --radius-tip: 8px;
+  --dialog-backdrop: rgb(0 0 0 / .55);
+
+  --pressed-bg: rgb(214 255 79 / .1);
+  --pressed-scale: 1;
+
+  --button-bg: #17161f;
+  --button-border: #3a3550;
+  --button-border-width: 1px;
+  --button-shadow: none;
+  --button-blur: none;
+  --button-hover-bg: #201e2b;
+  --button-radius: 999px;
+
+  --page-image: none;
+  --result-image: none;
+  --header-bg: rgb(11 11 15 / .85);
+  --box-bg: #14131b;
+  --box-border: var(--line);
+  --box-border-width: 1px;
+  --box-radius: 20px;
+  --box-hover-bg: #1a1923;
+  --tile-hover-border: #4a4266;
+  --timeline-bg: #07070a;
+  --timeline-shadow: inset 0 6px 8px -4px rgb(0 0 0 / .6),
+                     inset 0 -1px 0 rgb(255 255 255 / .05);
+  --scrollbar-color: #3a3550 #0b0b0f;
+  --timeline-scrollbar-color: #3a3550 transparent;
+
+  /* The checkboxes are drawn by the page: the page's black with a violet border, and when
+     checked, lime with a black check mark, Lucide's check. */
+  --checkbox-appearance: none;
+  --checkbox-size: 14px;
+  --checkbox-border: #4a4266;
+  --checkbox-bg: #0b0b0f;
+  --checkbox-checked-bg: var(--accent);
+  --checkbox-check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230b0b0f' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
+}
