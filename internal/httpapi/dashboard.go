@@ -43,7 +43,7 @@ func must[T any](v T, err error) T {
 // so every file after it overrides it.  The pages link the files and list the picker's options
 // from this one list, so that a theme is added in one place.
 var themeNames = []string{"light", "dark", "light-slate", "dark-slate", "light-liquid", "light-skill",
-	"dark-blue", "dark-green", "light-green"}
+	"dark-blue", "dark-green", "light-green", "saarbar"}
 
 var funcs = template.FuncMap{
 	"short": func(s *string) string {
