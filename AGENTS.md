@@ -25,6 +25,7 @@ what it does, `CONTRIBUTING.md` where each part lives.
 make build     # ./saarbar, never `go build ./cmd/saarbar` without -o
 make lint      # gofmt and go vet
 make test      # go test -race, one package at a time
+make e2e       # the pages in Chromium, with Playwright, at a desktop's width and a phone's
 ```
 
 Run Go one package at a time (`GOFLAGS=-p=1`): the race detector over every package at once
@@ -33,8 +34,11 @@ temporary store, `httptest` for other services, real `git`, and the real `osv-sc
 when it is installed.
 
 A change to a page is also checked in a browser, at a phone's width and in both themes, with
-nothing reported in the console.  JavaScript has no tests and no linter, so the browser is
-the check.
+nothing reported in the console.  `make e2e` does part of that: Playwright drives Chromium
+against a server of its own, filled through the API, with a stand-in scanner, and every page
+must open in both themes with an empty console and no sideways scroll on a phone.  A fix to
+what a page does in a browser comes with a test in `e2e/tests` that fails without it.  The
+JavaScript has no linter, so the browser remains the check of the rest.
 
 ## Go
 

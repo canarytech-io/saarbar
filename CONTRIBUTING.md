@@ -23,6 +23,7 @@ To run what you built, `config.example.yaml` describes every setting.  Without `
 ```sh
 make test           # the tests, with the race detector, one package at a time
 make lint           # fails on unformatted code, and runs go vet
+make e2e            # the pages in a browser, with Playwright
 ```
 
 To run the same thing by hand, one package at a time:
@@ -35,7 +36,7 @@ GOFLAGS=-p=1 go test -race ./...
 
 `gofmt -l` prints nothing when the code is formatted.  The tests build their data in a temporary store and stub external services with `httptest`, so they reach no network.  They drive real `git`, and the real `osv-scanner` when it is installed; the scanner's tests are skipped when it is not.  The PostgreSQL contract runs when `SAARBAR_TEST_POSTGRES` holds a connection address, and is skipped otherwise.
 
-A change to a page is checked in a browser too, at a phone's width and in a light and a dark theme, with nothing reported in the console.
+A change to a page is checked in a browser too, at a phone's width and in a light and a dark theme, with nothing reported in the console.  `make e2e` runs the browser tests in `e2e/`, which need Node: the first run installs Playwright and its Chromium, and each builds the server from the checkout, starts it on a database of its own and fills it through the API.  A stand-in for `osv-scanner` gives every check the same findings, so they reach no network.  A run takes about two minutes, one of which waits for the threat graph to be built.  A fix to what a page does in a browser comes with a test there that fails without it.
 
 ## Proposing a Change
 
@@ -100,6 +101,7 @@ A change to a page is checked in a browser too, at a phone's width and in a ligh
 | `internal/secrets`   | encrypting API keys and repository credentials                |
 | `internal/periodic`  | the loops that run on a period                                |
 | `browser/`          | the browser service: Camoufox behind a small Python server, for the sites that turn a plain request away; `python -m unittest` in it |
+| `e2e/`              | the browser tests: Playwright, the server they start (`serve.sh`), what they fill it with (`seed.mjs`) and the stand-in scanner |
 | `claude/skills`      | Claude Code skills that use `saarbar mcp`, which the server serves |
 | `testdata/osv`       | captured scanner output, one file per case the parser handles |
 | `testdata/evaluation`, `testdata/extraction` | what the evaluations measure against  |

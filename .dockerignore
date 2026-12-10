@@ -15,6 +15,9 @@ docker-compose.override.yml
 # have to take this back.
 testdata/
 
+# The browser tests, which drive a server built outside the image.
+e2e/
+
 # Neither compiled nor embedded.
 *.md
 Makefile

@@ -1,0 +1,12 @@
+{
+  "name": "saarbar-browser-tests",
+  "private": true,
+  "description": "What Saarbar's pages do in a browser, tested with Playwright.  `make e2e` runs them.",
+  "type": "module",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2"
+  }
+}
