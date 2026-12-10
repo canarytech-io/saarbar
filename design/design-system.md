@@ -512,6 +512,8 @@ The icons of `#add` and `#sbom-open` are Lucide's `git-branch` and `upload` (Luc
 
 `button.row-add` is an `.icon-btn` on a project's `.project-head`, inside `.project-actions` between `.project-name` and `.project-totals`.  It holds the icon of `#add` or of `#sbom-open`.  Where the head wraps, the name takes the room left, so the buttons stay beside it however long the description runs, and the totals go under both.  `.project-actions` pushes itself right with `margin-left: auto`, so the totals after it give up theirs, and it is not drawn when neither button applies.
 
+The totals of `.project-totals` line up from one project's card to the next.  `.project-branches`, the count of branches with the members and the failures after it, is at least `6.5rem` wide and right-aligned against the `9rem` `.sevbar`.  Its `.counts.fixed` take five tracks of `2.75rem`, wide enough for a count of four digits, and one of at least `3.65rem` for the suppressed tally.
+
 The scroll buttons `#timeline button.scroll`, which hold Lucide's `chevron-left` and `chevron-right`, `1rem` square, are circles `1.5rem` across, `24px`, in the buttons' material.
 
 ### Icons

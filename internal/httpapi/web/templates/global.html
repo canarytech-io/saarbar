@@ -144,7 +144,7 @@
     {{if .UploadSBOM}}<button class="row-add icon-btn" type="button" data-open="sbom" data-project="{{$slug}}" data-name="{{$name}}" aria-label="upload an SBOM to {{$label}}" title="upload an SBOM to {{$label}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12"/><path d="m17 8-5-5-5 5"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/></svg></button>{{end}}
   </div>{{end}}
   <div class="project-totals">
-    <span class="muted">{{len .Rows}} {{if eq (len .Rows) 1}}branch{{else}}branches{{end}}{{with .Project.Members}} · <span title="given a role on it, themselves or through a group">{{.}} member{{if ne . 1}}s{{end}}</span>{{end}}{{with .Failed}} · <span class="failed">{{.}} failed</span>{{end}}</span>
+    <span class="muted project-branches">{{len .Rows}} {{if eq (len .Rows) 1}}branch{{else}}branches{{end}}{{with .Project.Members}} · <span title="given a role on it, themselves or through a group">{{.}} member{{if ne . 1}}s{{end}}</span>{{end}}{{with .Failed}} · <span class="failed">{{.}} failed</span>{{end}}</span>
     <span class="sevbar" aria-hidden="true">{{range findingsBar .Totals}}<span class="{{.Level}}" data-grow="{{.N}}"></span>{{end}}</span>
     {{template "counts" .Totals}}
   </div>

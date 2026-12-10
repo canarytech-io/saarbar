@@ -683,6 +683,12 @@ time, .period { font-variant-numeric: tabular-nums; }
 .describe-form input { flex: 1 1 18rem; min-width: 0; }
 .project-totals { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; font-size: var(--text-sm); }
 .project-totals .sevbar { width: 9rem; }
+/* The totals of every project line up from card to card, the buttons before them too: the
+   count of branches keeps one width, right-aligned against the bar, and each level one
+   track wide enough for four digits, the suppressed tally one more, whatever a project
+   holds. */
+.project-totals .project-branches { min-width: 6.5rem; text-align: right; }
+.project-totals .counts.fixed { grid-template-columns: repeat(5, 2.75rem) minmax(3.65rem, max-content); }
 .swatch.big { width: 36px; height: 36px; border-radius: 9px; font-size: 15px; }
 /* The colour a project's mark and card take, one of the theme's eight. */
 .p0 { --swatch: var(--project-0); } .p1 { --swatch: var(--project-1); }
