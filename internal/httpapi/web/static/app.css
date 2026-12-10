@@ -1098,6 +1098,8 @@ tr.column-filters input, tr.column-filters select {
 .column-sort:hover { background: var(--subtle); color: var(--fg); }
 .column-sort .glyph { width: 13px; height: 13px; }
 th[aria-sort="ascending"] .column-sort, th[aria-sort="descending"] .column-sort { color: var(--fg); }
+/* A heading's last word and its sort button, which a narrow column never parts. */
+.sort-keep { white-space: nowrap; }
 /* A table whose columns are fixed keeps them: its fields take the width of their column. */
 #list tr.column-filters input, #list tr.column-filters select,
 .threat-list tr.column-filters input, .threat-list tr.column-filters select { min-width: 0; }

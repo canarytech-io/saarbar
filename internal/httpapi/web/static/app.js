@@ -787,7 +787,7 @@ function findingsTable(findings) {
     const th = heading(col.title, i);
     fields.append(el('td', {}, ...(col.key === 'mark' ? [] : [filterOf(col)])));
     if (col.key !== 'mark') {
-      th.append(sortButton(col.title, () => {
+      sortBeside(th, sortButton(col.title, () => {
         sorting = {key: col.key, down: sorting.key === col.key ? !sorting.down : false};
         apply();
       }));
