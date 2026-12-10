@@ -100,6 +100,19 @@ func TestTheWeeklyReportOpensToAnyoneWhenConfigured(t *testing.T) {
 	if res, _ := send(t, "GET", ts.URL+"/reports/weekly?week=soon", "", ""); res.StatusCode != http.StatusBadRequest {
 		t.Errorf("a week that is none = %d", res.StatusCode)
 	}
+	// A visitor reads the last year's weeks, and no further back, whose reports the server
+	// would otherwise build and keep one by one; the oldest offers no week before it.
+	oldest := oldestPublic(time.Now())
+	res, raw = send(t, "GET", ts.URL+"/reports/weekly?week="+weekName(oldest), "", "")
+	if res.StatusCode != http.StatusOK || strings.Contains(string(raw), `rel="prev"`) {
+		t.Errorf("the oldest week a visitor reads = %d, offering the one before: %v", res.StatusCode,
+			strings.Contains(string(raw), `rel="prev"`))
+	}
+	for _, week := range []string{weekName(oldest.AddDate(0, 0, -7)), "0001-W01"} {
+		if res, _ := send(t, "GET", ts.URL+"/reports/weekly?week="+week, "", ""); res.StatusCode != http.StatusBadRequest {
+			t.Errorf("week %s to a visitor = %d", week, res.StatusCode)
+		}
+	}
 
 	_, raw = send(t, "GET", ts.URL+"/reports/weekly", token, "")
 	for _, part := range []string{"Affecting your branches", "acme-api", "articles seen", `href="/threats/CVE-2026-10007"`} {

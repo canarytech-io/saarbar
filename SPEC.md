@@ -1525,7 +1525,8 @@ a page of its own, with no sidebar and no script that asks what only those signe
 Its stylesheets and scripts open with it, and so do the Atom feed and the OSV records of the
 vulnerabilities it lists, which a feed reader or a scanner asks for without a token; nothing
 else does, the rest of the API included, the article feed among it.  A visitor's
-report is built at most every five minutes a week.  Someone signed in sees the whole
+report is built at most every five minutes a week, and reaches back a year: an older week is
+refused with 400.  Someone signed in sees the whole
 report, and the public one with `?view=public`, which the page links to.
 
 `POST /v1/articles/reconcile` has the inventories reconciled with the articles already read
