@@ -79,7 +79,8 @@ services:
   # A real browser, Camoufox, for the article watch to read the sites that turn a plain
   # request away.  Off unless the profile is asked for: COMPOSE_PROFILES=browser, and
   # articles.browser: http://browser:8099 in the configuration.  It publishes no port, and
-  # refuses the addresses of this network for whatever a page leads it to.
+  # refuses the addresses of this network for whatever a page leads it to; BROWSER_REFUSE,
+  # comma-separated networks, refuses more, such as this host's public address.
   browser:
     build: ./browser
     profiles: ["browser"]
