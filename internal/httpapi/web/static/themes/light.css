@@ -7,11 +7,13 @@
   --line:  #e2e2dd;
   --card:  #fff;
 
-  --critical: #dd24e0;
-  --high:     #ff2b3d;
-  --medium:   #ff8c1a;
-  --low:      #d97316;
-  --unknown:  #8f8f89;
+  /* Toned down from pure, saturated hues, which glared on the light ground: deep enough for
+     white text on critical, high and low, light enough for dark text on medium and unknown. */
+  --critical: #b42fb8;
+  --high:     #d6334a;
+  --medium:   #ec9a45;
+  --low:      #ad5f26;
+  --unknown:  #a3a39c;
 
   --accent: #286199;
   /* The fill of a selected pill.  The same strength of tint is heavier on the light ground
@@ -38,10 +40,10 @@
   --high-text:   #db2534;
   /* The text on a level's fill, and on the red of a button that deletes: white or near-black,
      whichever reads better on that fill in this theme. */
-  --on-critical: #1c1c1a;
-  --on-high:     #1c1c1a;
+  --on-critical: #fff;
+  --on-high:     #fff;
   --on-medium:   #1c1c1a;
-  --on-low:      #1c1c1a;
+  --on-low:      #fff;
   --on-unknown:  #1c1c1a;
   --on-danger:   #fff;
   --on-failure:  #fff;
