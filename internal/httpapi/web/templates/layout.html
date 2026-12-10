@@ -35,12 +35,12 @@
 <div id="account-menu" class="account-menu" popover>
 <p id="account" class="account" hidden></p>
 <label class="account-field"><span>time zone</span>
-<select id="timezone" title="the zone dates are shown in" data-configured-zone="{{.Timezone}}">
+<select id="timezone" title="the zone dates are shown in" autocomplete="off" data-configured-zone="{{.Timezone}}">
   <option value="{{.Timezone}}">{{.Timezone}}</option>
   {{if ne .Timezone "UTC"}}<option value="UTC">UTC</option>{{end}}
 </select></label>
 <label class="account-field"><span>theme</span>
-<select id="theme" title="the theme of the page">
+<select id="theme" title="the theme of the page" autocomplete="off">
   <option value="">system</option>
   {{- range themes}}
   <option value="{{.}}">{{.}}</option>
