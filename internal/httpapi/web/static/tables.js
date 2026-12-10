@@ -77,7 +77,7 @@
 
     // A sort button beside each heading, its order said by aria-sort.
     for (const col of columns.filter((c) => c.usable)) {
-      col.th.append(sortButton(col.title, () => {
+      sortBeside(col.th, sortButton(col.title, () => {
         sorting = {i: col.i, down: sorting && sorting.i === col.i ? !sorting.down : false};
         keep();
         sort();

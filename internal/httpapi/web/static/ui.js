@@ -117,6 +117,32 @@ function sortButton(title, onClick) {
   b.addEventListener("click", onClick);
   return b;
 }
+// sortBeside puts a sort button after its heading's last word, the two in a span that never
+// breaks: a narrow column wraps its heading between words, and never leaves the button alone
+// on a line under it.  A heading that ends in a link keeps the whole link beside its button.
+function sortBeside(th, button) {
+  const last = [...th.childNodes].reverse()
+    .find((n) => n.nodeType !== Node.TEXT_NODE || n.textContent.trim());
+  const keep = make("span", {class: "sort-keep"});
+  if (last?.nodeType === Node.TEXT_NODE) {
+    const text = last.textContent.trimEnd();
+    const cut = text.lastIndexOf(" ") + 1;
+    keep.append(text.slice(cut));
+    if (cut) {
+      last.textContent = text.slice(0, cut);
+    } else {
+      // A heading of one word keeps the icon drawn before it on its line as well.
+      for (let icon = last.previousSibling; icon && icon.nodeType === Node.ELEMENT_NODE; icon = last.previousSibling) {
+        keep.prepend(icon);
+      }
+      last.remove();
+    }
+  } else if (last && last.namespaceURI === "http://www.w3.org/1999/xhtml") {
+    keep.append(last);
+  }
+  keep.append(button);
+  th.append(keep);
+}
 function sortShown(th, order) {
   th.setAttribute("aria-sort", order ?? "none");
   const glyph = th.querySelector(".column-sort .glyph");

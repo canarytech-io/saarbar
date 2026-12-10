@@ -52,6 +52,7 @@ What changes for someone running Saarbar, or reading its code, release by releas
 - A model server refusing for now, `429 Too Many Requests`, no longer costs an article one of its three attempts, nor marks its source as failing: the article stays pending, the others are read, and the watch waits longer before each next request, stopping for that reading after five refusals.  An article's **read** button goes on beside a reading under way rather than waiting for it.
 - A checkout on Windows, where git turns line endings into CRLF, builds a server whose API page answers and passes the tests: the repository checks every text file out with LF, and a skill's head is read whatever its line endings.
 - The pages read better.  A link under the pointer no longer turns the light theme's blue in the other themes, where it fell to 1.2:1 on light-green.  The "unconfirmed" mark is readable in the dark themes, where its text was 1.2:1.  The badges of a level, a HIGH or MEDIUM maturity and an acknowledged alert reach 4.5:1 or close to it in every theme.  Light-green's ground is darker, so that its text does.  Buttons show the pointer in the light themes.  Every control shows the focus with the same ring, and a target is 24 pixels at least.
+- A narrow column of a table no longer drops its sort arrow onto a line of its own under the heading: the arrow stays beside the heading's last word, and an icon before a one-word heading stays with it.
 
 ## 2026-12-04: first public release
 
