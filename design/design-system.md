@@ -221,11 +221,11 @@ These values are the same in all themes.
 
 ### Text on fills
 
-Each theme sets the text that reads on a level's fill, on the red of a button that deletes and on the failure colour: white or `#1c1c1a`, whichever reaches the higher contrast on that fill in that theme.  Where neither reaches 4.5:1 the better is taken: on-critical in light (4.39), on-low in dark (4.39), on-high in dark-blue (4.36), on-low in dark-green and light-green (4.46).
+Each theme sets the text that reads on a level's fill, on the red of a button that deletes and on the failure colour: white or `#1c1c1a`, whichever reaches the higher contrast on that fill in that theme.  Where neither reaches 4.5:1 the better is taken: on-low in dark (4.39), on-high in dark-blue (4.36), on-low in dark-green and light-green (4.46).
 
 | Theme | `--on-critical` | `--on-high` | `--on-medium` | `--on-low` | `--on-unknown` | `--on-danger` | `--on-failure` | `--medium-text` | `--high-text` |
 |---|---|---|---|---|---|---|---|---|---|
-| light | `#1c1c1a` | `#1c1c1a` | `#1c1c1a` | `#1c1c1a` | `#1c1c1a` | `#fff` | `#fff` | `#ab5e11` | `#db2534` |
+| light | `#fff` | `#fff` | `#1c1c1a` | `#fff` | `#1c1c1a` | `#fff` | `#fff` | `#ab5e11` | `#db2534` |
 | dark | `#fff` | `#1c1c1a` | `#1c1c1a` | `#fff` | `#1c1c1a` | `#1c1c1a` | `#1c1c1a` | `#cd8e19` | `#dc8181` |
 | light-slate | `#fff` | `#1c1c1a` | `#1c1c1a` | `#1c1c1a` | `#1c1c1a` | `#fff` | `#fff` | `#8f6c00` | `#c34b0a` |
 | dark-slate | `#1c1c1a` | `#1c1c1a` | `#1c1c1a` | `#1c1c1a` | `#fff` | `#1c1c1a` | `#1c1c1a` | `#f2c94c` | `#f6894a` |
@@ -787,11 +787,11 @@ File: `static/themes/light.css`.  Selector: `:root, :root[data-theme="light"]`. 
 
 | Token | Value |
 |---|---|
-| `--critical` | `#dd24e0` |
-| `--high` | `#ff2b3d` |
-| `--medium` | `#ff8c1a` |
-| `--low` | `#d97316` |
-| `--unknown` | `#8f8f89` |
+| `--critical` | `#b42fb8` |
+| `--high` | `#d6334a` |
+| `--medium` | `#ec9a45` |
+| `--low` | `#ad5f26` |
+| `--unknown` | `#a3a39c` |
 | `--clean` | `#a8dca8` |
 
 ### Accent, failure and warning

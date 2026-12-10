@@ -42,6 +42,7 @@ What changes for someone running Saarbar, or reading its code, release by releas
 - One look for every button, dialog, badge, heading and field, on every page and in every theme: a row's buttons stand at one height, a theme's corners reach every control, and the type keeps to a scale of seven sizes.
 - A branch's count graph marks each check's counts with a dot, so that a branch checked once shows them, captions its scale "findings" and rules each step across.  A first check no longer shows an empty "Details" box where the changes since the revision before would be.
 - A role's purpose shows under its name on the access page, rather than in a tooltip.  A threat's page has one main heading.  The SBOM page's lane carries the project's mark, as the branch's does.  Under a reduced-motion preference, nothing slides or fades, and the threat graph shows its layout at rest.
+- The light theme's severities are deeper and less saturated, so that their badges, bars and rings no longer glare, with white text on critical, high and low.
 - Every MCP tool tells its client all four hints, `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint`, with false ones written out.  The seven tools that only read are read-only, not destructive, idempotent and closed-world; `check` and `ask` are open-world and neither read-only nor idempotent.  A client could otherwise take a hint left out at the protocol's default, under which a reading tool may destroy and reach the open world, and some directories refuse a tool that leaves one out.
 
 ### Fixed
