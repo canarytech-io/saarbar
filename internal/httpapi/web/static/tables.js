@@ -9,8 +9,15 @@
 // A table is left as it is when it has no heading row, holds controls rather than data
 // (data-plain), or lies within another table.  A row with a cell spanning columns follows
 // the row above it, as a detail unfolded under it does; alone, it is a message, no row.
+//
+// A page that replaces a table with a fresh copy, as the dashboard does every few seconds
+// while a check runs, keeps its filters and its order: they are kept by where the table
+// stands and what its headings say, and the copy takes them up.
 (() => {
   const LEVELS = ["critical", "high", "medium", "low", "unknown"];
+  // A severity is the level alone, or followed by a score: "high", "high 7.5".  A package
+  // or a summary that starts with one, "lowdb" or "high CPU use", is text.
+  const LEVEL = new RegExp(`^(${LEVELS.join("|")})(\\s+[\\d.]+)?$`, "i");
   // The fewest rows a table filters from: one is no choice.
   const FEW = 2;
   // A column of at most this many values, each short, filters from a menu.
@@ -29,7 +36,10 @@
     return textOf(cell);
   }
   function compare(a, b) {
-    const level = (s) => LEVELS.findIndex((l) => s.toLowerCase().startsWith(l));
+    const level = (s) => {
+      const m = LEVEL.exec(s);
+      return m ? LEVELS.indexOf(m[1].toLowerCase()) : -1;
+    };
     const la = level(a), lb = level(b);
     if (la >= 0 && lb >= 0) return la - lb;
     const na = Number(a.replace(/[%,\s]/g, "")), nb = Number(b.replace(/[%,\s]/g, ""));
@@ -40,6 +50,17 @@
     return collator.compare(a, b);
   }
 
+  // The filters and the order of each table, by its identity, for the copy that replaces it.
+  const kept = new Map();
+  // identity is where a table stands, its project's card or the nearest element with an id,
+  // what its headings say, and which of such tables it is there.
+  function identity(table) {
+    const anchor = table.parentElement.closest("[data-project], [id]");
+    const where = !anchor ? "" : anchor.dataset.project !== undefined ? `project ${anchor.dataset.project}` : `#${anchor.id}`;
+    const peers = [...(anchor ?? document).querySelectorAll("table.grid")];
+    return `${where}\n${[...table.tHead.rows[0].cells].map(textOf).join("|")}\n${peers.indexOf(table)}`;
+  }
+
   function tools(table) {
     if (table.dataset.tools || table.hasAttribute("data-plain") || table.parentElement.closest("table")) return;
     const head = table.tHead, body = table.tBodies[0];
@@ -48,13 +69,17 @@
     const headings = [...head.rows[0].cells];
     const columns = headings.map((th, i) => ({i, th, title: textOf(th),
       usable: textOf(th) !== "" && !th.classList.contains("action") && !th.classList.contains("fold-cell")}));
-    const filters = new Map();
-    let sorting = null;
+    const id = identity(table);
+    const was = kept.get(id);
+    const filters = new Map(was?.filters);
+    let sorting = was?.sorting ?? null;
+    const keep = () => kept.set(id, {filters: [...filters], sorting});
 
     // A sort button beside each heading, its order said by aria-sort.
     for (const col of columns.filter((c) => c.usable)) {
       col.th.append(sortButton(col.title, () => {
         sorting = {i: col.i, down: sorting && sorting.i === col.i ? !sorting.down : false};
+        keep();
         sort();
       }));
     }
@@ -71,6 +96,7 @@
     // How many rows the filters show, and the way back to all of them.
     const {line: count, shown} = tableCount(() => {
       filters.clear();
+      keep();
       for (const control of row.querySelectorAll("input, select")) control.value = "";
       filter();
     });
@@ -119,10 +145,10 @@
     }
     function set(i, value) {
       if (value.trim()) filters.set(i, value); else filters.delete(i);
+      keep();
       filter();
     }
 
-    let quiet = false;
     function filter() {
       const rows = groups();
       let n = 0;
@@ -142,9 +168,10 @@
       const rows = groups();
       const key = (g) => keyOf(g[0].cells[sorting.i]);
       rows.sort((a, b) => (sorting.down ? -1 : 1) * compare(key(a), key(b)));
-      quiet = true;
       for (const g of rows) body.append(...g);
-      quiet = false;
+      // Moving the rows is no new content: the observer, which is told only once this
+      // script is done, is not to take it for some.
+      watcher.takeRecords();
       for (const col of columns) {
         if (col.usable) sortShown(col.th, sorting.i === col.i ? (sorting.down ? "descending" : "ascending") : null);
       }
@@ -155,17 +182,17 @@
     }
     // A page that fills its table again brings rows the filters have not seen.
     let pending = 0;
-    new MutationObserver(() => {
-      if (quiet || pending) return;
+    const watcher = new MutationObserver(() => {
+      if (pending) return;
       pending = requestAnimationFrame(() => { pending = 0; refresh(); });
-    }).observe(body, {childList: true, subtree: true, characterData: true});
+    });
+    watcher.observe(body, {childList: true, subtree: true, characterData: true});
     refresh();
-    // A heading marked data-sorted, "up" or "down", is the order the table opens in.
+    // The order the table had before it was replaced, or else a heading marked data-sorted,
+    // "up" or "down", is the order it opens in.
     const first = columns.find((c) => c.usable && c.th.dataset.sorted);
-    if (first) {
-      sorting = {i: first.i, down: first.th.dataset.sorted === "down"};
-      sort();
-    }
+    if (!sorting && first) sorting = {i: first.i, down: first.th.dataset.sorted === "down"};
+    if (sorting && columns[sorting.i]?.usable) sort(); else sorting = null;
   }
 
   for (const table of document.querySelectorAll("table.grid")) tools(table);
