@@ -18,8 +18,8 @@ import (
 )
 
 // smartHTTP serves the repositories under root as a git host does over HTTPS, through git's
-// own http-backend, to callers sending user and password, and records the authorization
-// headers each request carried.
+// own http-backend, to callers sending user and password, or to anyone when user is empty,
+// and records the authorization headers each request carried.
 func smartHTTP(t *testing.T, root, user, password string) (*httptest.Server, func() [][]string) {
 	t.Helper()
 	gitPath, err := exec.LookPath("git")
@@ -42,7 +42,7 @@ func smartHTTP(t *testing.T, root, user, password string) (*httptest.Server, fun
 		mu.Lock()
 		seen = append(seen, r.Header.Values("Authorization"))
 		mu.Unlock()
-		if r.Header.Get("Authorization") != want {
+		if user != "" && r.Header.Get("Authorization") != want {
 			w.Header().Set("WWW-Authenticate", `Basic realm="git"`)
 			http.Error(w, "who are you", http.StatusUnauthorized)
 			return
@@ -102,6 +102,30 @@ func TestCredentialsReachTheirOriginOverHTTPS(t *testing.T) {
 	}
 	if strings.Contains(string(config), "s3cret-pass") || strings.Contains(string(config), "Authorization") {
 		t.Errorf("the credentials were written into the checkout:\n%s", config)
+	}
+}
+
+func TestCredentialsFollowNoRedirectToAnotherHost(t *testing.T) {
+	src := origin(t)
+	// The other host asks for nothing, and keeps whatever it is sent.
+	elsewhere, seen := smartHTTP(t, filepath.Dir(src), "", "")
+	// The repository's own host sends every request on to another, as a host taken over,
+	// or one that moved the repository, would.  git follows the first redirect, then sends
+	// its next requests to the other host directly, with every header it was configured with.
+	moved := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, elsewhere.URL+r.URL.RequestURI(), http.StatusMovedPermanently)
+	}))
+	t.Cleanup(moved.Close)
+	url := moved.URL + "/" + filepath.Base(src) + "/.git"
+	auth := Auth{Origin: moved.URL + "/", Username: "ana", Secret: "s3cret-pass", Restrict: true}
+
+	if _, _, _, err := Branches(context.Background(), url, auth); err == nil {
+		t.Error("a repository that redirects elsewhere was read")
+	}
+	for _, values := range seen() {
+		if len(values) > 0 {
+			t.Fatalf("the other host received the credentials: %d requests", len(seen()))
+		}
 	}
 }
 
