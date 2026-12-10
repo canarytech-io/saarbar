@@ -64,12 +64,14 @@ then restart the server.</p>{{end}}
 </tbody>
 </table></div>
 <p class="muted inset">A task falls back on the models under it, in order, when its own refuses for now or cannot be
-reached, and takes the first that answers.  A fallback reads with its own effort, context, calls at once and keep-alive
-where it gives them, and with the task's where they are left empty.  Embeddings fall back on
-none: another model's vectors would not compare with those the index holds.</p>
+reached, and takes the first that answers.<br>
+A fallback reads with its own effort, context, calls at once and keep-alive where it gives them,
+and with the task's where they are left empty.</p>
+<p class="muted inset">Embeddings fall back on none: another model's vectors would not compare with those the index
+holds.</p>
 <p class="muted inset">Anthropic serves no embedding model, so it is not offered for embeddings.  An Ollama or OpenAI-compatible
-provider with one, such as <code>nomic-embed-text</code>, turns search by meaning on.  A model's menu fills from what its
-provider serves.</p>
+provider with one, such as <code>nomic-embed-text</code>, turns search by meaning on.</p>
+<p class="muted inset">A model's menu fills from what its provider serves.</p>
 </section>
 <section class="access-section" id="providers">
 <h2 class="list-title"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="1.5"/><rect x="3" y="13" width="18" height="7" rx="1.5"/><path d="M7 7.5h.01M7 16.5h.01"/></svg>Providers</h2>
@@ -107,8 +109,8 @@ provider serves.</p>
   <label>and <input name="rate_per_minute" type="number" min="0" max="600" step="1" value="{{if .Settings.RatePerMinute}}{{.Settings.RatePerMinute}}{{end}}" placeholder="any" aria-label="requests to the model a minute"> requests to the model a minute</label>
   <button type="submit" class="btn">save</button>
 </form>
-<p class="muted inset">An empty bound is none.  Past a bound, the rest waits, pending, for the next reading.  The requests
-a minute space the articles out, for a provider that refuses past a few a minute, as a free model's does.  The model that
+<p class="muted inset">An empty bound is none.  Past a bound, the rest waits, pending, for the next reading.  The request
+rate spaces the articles out, for a provider that refuses past a few a minute, as a free model's does.  The model that
 reads them is the one reading articles uses, above.</p>
 {{with .Retrospective}}
 <h3 class="sub-title">Historical intelligence <span class="muted">each check matched against the articles already read, no model asked</span></h3>

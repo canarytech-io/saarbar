@@ -38,6 +38,7 @@ What changes for someone running Saarbar, or reading its code, release by releas
 
 ### Changed
 
+- The settings page's help under the article-reading bounds speaks of the request rate rather than "the requests a minute".
 - A branch's findings are one table of every ecosystem's, to sort by any column and filter by severity, package, ecosystem, version, advisory, source or summary, in place of a tab per ecosystem, which opened on one and hid the others, and of the lists by package and by advisory.
 - Every action that takes something away, or changes who sees what, asks first in the page's own dialog, in the theme, naming what it acts on: removing a person, a role, a group, a member, a grant, a project, an icon, a provider, a source, a repository, a VEX, a conversation or a token, moving a repository, a new key, forgetting a host's keys.  Revoking an admin and taking someone out of a group, which acted at once, now ask too.  The buttons that take something away are red.
 - A button that sends a change is greyed until the answer, on every page, so that a form is not sent twice, and every page words a refusal the same way.
@@ -50,6 +51,8 @@ What changes for someone running Saarbar, or reading its code, release by releas
 
 ### Fixed
 
+- The dashboard's message for a server that checks no branch yet gives each idea a paragraph of its own: how an admin adds a repository, how a GitHub organization brings **add branch**, and what **upload SBOM** is for.
+- The settings page's help under the models gives each idea a paragraph of its own: how a task falls back, what a fallback reads with, why embeddings fall back on none, which providers serve embeddings, and where a model's menu comes from.
 - A model server refusing for now, `429 Too Many Requests`, no longer costs an article one of its three attempts, nor marks its source as failing: the article stays pending, the others are read, and the watch waits longer before each next request, stopping for that reading after five refusals.  An article's **read** button goes on beside a reading under way rather than waiting for it.
 - A checkout on Windows, where git turns line endings into CRLF, builds a server whose API page answers and passes the tests: the repository checks every text file out with LF, and a skill's head is read whatever its line endings.
 - The pages read better.  A link under the pointer no longer turns the light theme's blue in the other themes, where it fell to 1.2:1 on light-green.  The "unconfirmed" mark is readable in the dark themes, where its text was 1.2:1.  The badges of a level, a HIGH or MEDIUM maturity and an acknowledged alert reach 4.5:1 or close to it in every theme.  Light-green's ground is darker, so that its text does.  Buttons show the pointer in the light themes.  Every control shows the focus with the same ring, and a target is 24 pixels at least.
