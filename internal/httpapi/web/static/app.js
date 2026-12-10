@@ -210,40 +210,60 @@ function drawGraph() {
   // stay level with the graph.
   for (const scale of scales) {
     scale.style.marginBottom = `${points.offsetHeight - points.clientHeight}px`;
-    const width = scale.getBoundingClientRect().width;
     const left = scale.classList.contains('left');
-    // The mark is at the side facing the graph, the number beside it.
-    const x = left ? width : 0;
-    const dx = left ? -4 : 4;
-    const axis = document.createElementNS(SVG, 'line');
-    axis.setAttribute('x1', x); axis.setAttribute('x2', x);
-    axis.setAttribute('y1', y(top)); axis.setAttribute('y2', y(0));
-    const marks = ticks.flatMap((n) => {
-      const mark = document.createElementNS(SVG, 'line');
-      mark.setAttribute('x1', x); mark.setAttribute('x2', x + dx);
-      mark.setAttribute('y1', y(n)); mark.setAttribute('y2', y(n));
-      const text = document.createElementNS(SVG, 'text');
-      text.setAttribute('x', x + 1.5 * dx);
-      text.setAttribute('y', y(n));
-      text.setAttribute('text-anchor', left ? 'end' : 'start');
-      text.textContent = n;
-      return [mark, text];
-    });
-    // The left scale says what it counts, along its outer edge.
-    const caption = [];
-    if (left) {
-      const text = document.createElementNS(SVG, 'text');
-      const [cx, cy] = [5, (y(top) + y(0)) / 2];
-      text.setAttribute('class', 'caption');
-      text.setAttribute('x', cx);
-      text.setAttribute('y', cy);
-      text.setAttribute('text-anchor', 'middle');
-      text.setAttribute('transform', `rotate(-90 ${cx} ${cy})`);
-      text.textContent = 'findings';
-      caption.push(text);
+    drawScale(scale, left, ticks, y, top);
+    // The left scale's caption takes a column of its own beyond its widest number, so that
+    // the two never meet: the scale widens by what the caption lacks, and keeps that width
+    // as the graph scrolls, so that the timeline does not shift under the pointer.
+    const caption = scale.querySelector('text.caption');
+    const room = caption?.getBBox().height;
+    if (room) {
+      const numbers = [...scale.querySelectorAll('text:not(.caption)')];
+      const outer = Math.min(...numbers.map((t) => t.getBBox().x));
+      // The caption, turned upright, is as wide as its line is high, centred 5 from the edge.
+      const lacks = Math.ceil(5 + room / 2 + 4 - outer);
+      if (lacks > 0) {
+        scale.style.width = `${scale.getBoundingClientRect().width + lacks}px`;
+        drawScale(scale, left, ticks, y, top);
+      }
     }
-    scale.replaceChildren(axis, ...marks, ...caption);
   }
+}
+
+// drawScale draws a scale at an edge of the timeline: its axis, a mark and a number at each
+// step, and on the left what it counts, along its outer edge.
+function drawScale(scale, left, ticks, y, top) {
+  const width = scale.getBoundingClientRect().width;
+  // The mark is at the side facing the graph, the number beside it.
+  const x = left ? width : 0;
+  const dx = left ? -4 : 4;
+  const axis = document.createElementNS(SVG, 'line');
+  axis.setAttribute('x1', x); axis.setAttribute('x2', x);
+  axis.setAttribute('y1', y(top)); axis.setAttribute('y2', y(0));
+  const marks = ticks.flatMap((n) => {
+    const mark = document.createElementNS(SVG, 'line');
+    mark.setAttribute('x1', x); mark.setAttribute('x2', x + dx);
+    mark.setAttribute('y1', y(n)); mark.setAttribute('y2', y(n));
+    const text = document.createElementNS(SVG, 'text');
+    text.setAttribute('x', x + 1.5 * dx);
+    text.setAttribute('y', y(n));
+    text.setAttribute('text-anchor', left ? 'end' : 'start');
+    text.textContent = n;
+    return [mark, text];
+  });
+  const caption = [];
+  if (left) {
+    const text = document.createElementNS(SVG, 'text');
+    const [cx, cy] = [5, (y(top) + y(0)) / 2];
+    text.setAttribute('class', 'caption');
+    text.setAttribute('x', cx);
+    text.setAttribute('y', cy);
+    text.setAttribute('text-anchor', 'middle');
+    text.setAttribute('transform', `rotate(-90 ${cx} ${cy})`);
+    text.textContent = 'findings';
+    caption.push(text);
+  }
+  scale.replaceChildren(axis, ...marks, ...caption);
 }
 
 // Hovering a check's point shows its state and date.  For a succeeded check that found
