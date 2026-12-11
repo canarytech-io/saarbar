@@ -26,7 +26,7 @@ endef
 SOURCES := $(shell git ls-files cmd internal go.mod go.sum Dockerfile 2>/dev/null)
 BUILT := .built
 
-.PHONY: build test lint up image image-amd64 clean force install-claude \
+.PHONY: build test e2e lint up image image-amd64 clean force install-claude \
 	selfcheck selfcheck-install selfcheck-uninstall selfcheck-status
 
 build:
@@ -36,6 +36,12 @@ build:
 # memory than a small machine has.
 test:
 	GOFLAGS=-p=1 go test -race ./...
+
+# The pages in a browser: Playwright drives Chromium against a server of its own, built from
+# this checkout and given a stand-in scanner, so that it reaches no network once installed.
+# The first run downloads Playwright and its Chromium.
+e2e:
+	cd e2e && npm ci --no-audit --no-fund && npx playwright install chromium && npx playwright test
 
 # gofmt -l reports a file and succeeds, so what it prints is what decides.  It reads cmd and
 # internal: the rest of the tree holds no Go this project wrote.
