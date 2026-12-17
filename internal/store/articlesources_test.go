@@ -101,3 +101,52 @@ func TestAnArticleSourceIsChangedPausedAndRemoved(t *testing.T) {
 		t.Errorf("the removed source's articles = %v, %v; want kept", seen, err)
 	}
 }
+
+func TestAnArticleSourceKeepsTheTemplateThatReadsIt(t *testing.T) {
+	s := open(t)
+	if err := s.AddArticleSource(ArticleSource{Name: "dsa", URL: "https://example.org/dsa.rdf", Template: "osv",
+		AddedBy: "admin@example.org"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddArticleSource(ArticleSource{Name: "blog", URL: "https://example.org/blog.rss", AddedBy: "admin@example.org"}); err != nil {
+		t.Fatal(err)
+	}
+	kept, err := s.ArticleSources()
+	if err != nil || len(kept) != 2 || kept[0].Name != "blog" || kept[0].Template != "" || kept[1].Template != "osv" {
+		t.Fatalf("sources = %+v, %v", kept, err)
+	}
+	if err := s.SetArticleSourceTemplate("dsa", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetArticleSourceTemplate("blog", "cve"); err != nil {
+		t.Fatal(err)
+	}
+	if kept, _ := s.ArticleSources(); kept[0].Template != "cve" || kept[1].Template != "" {
+		t.Errorf("changed sources = %+v", kept)
+	}
+	if err := s.SetArticleSourceTemplate("gone", "osv"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("changing a source not kept = %v; want ErrNotFound", err)
+	}
+}
+
+func TestAnArticleRepeatsOneAtItsAddressUnderItsTitle(t *testing.T) {
+	s := open(t)
+	if _, err := s.AddArticle(Article{Source: "blog", GUID: "?p=1", URL: "https://example.org/post", Title: "A post",
+		State: ArticleExtracted}); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		source, url, title string
+		want               bool
+	}{
+		{"blog", "https://example.org/post", "A post", true},
+		{"blog", "https://example.org/post", "Another post", false},
+		{"other", "https://example.org/post", "A post", false},
+		{"blog", "", "A post", false},
+		{"blog", "https://example.org/post", "", false},
+	} {
+		if got, err := s.ArticleRepeats(c.source, c.url, c.title); err != nil || got != c.want {
+			t.Errorf("ArticleRepeats(%q, %q, %q) = %v, %v; want %v", c.source, c.url, c.title, got, err, c.want)
+		}
+	}
+}

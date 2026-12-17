@@ -1,10 +1,18 @@
 {{template "head" page "settings" .Timezone .Warning}}
-<p class="page-intro">The repositories added by hand, on any git host, the models the server asks, and the
-providers that serve them, local or not.  A change applies at once, without a restart.  Every change is in the audit
-log, with who made it.</p>
-{{range .Drift}}<p class="muted inset">{{.}}.</p>{{end}}
+<p class="page-intro">The repositories added by hand, on any git host, the logins container registries are read
+with, the models the server asks and the providers that serve them, local or not, the article watch, the webhooks, and the tokens a coding agent connects to
+the MCP server with.  A change applies at once, without a restart.  Every change is in the audit log, with who made
+it.</p>
+<nav class="page-tabs branch-tabs settings-tabs" role="tablist" aria-label="the settings">
+  {{if .Repositories}}<button type="button" role="tab" data-tab="repositories" aria-selected="false">repositories</button>{{end}}
+  {{if .Registries}}<button type="button" role="tab" data-tab="registries" aria-selected="false">registries</button>{{end}}
+  <button type="button" role="tab" data-tab="models" aria-selected="false">models</button>
+  {{if .Articles}}<button type="button" role="tab" data-tab="articles" aria-selected="false">articles</button>{{end}}
+  {{if .Webhooks}}<button type="button" role="tab" data-tab="webhooks" aria-selected="false">webhooks</button>{{end}}
+  <button type="button" role="tab" data-tab="mcp" aria-selected="false">MCP</button>
+</nav>
 {{with .Repositories}}
-<section class="access-section" id="repositories">
+<section class="access-section" id="repositories" data-panel="repositories" role="tabpanel">
 <h2 class="list-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6a9 9 0 0 0-9 9V3"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/></svg>Repositories added by hand</h2>
 <p class="muted inset">A repository on any git host, GitHub, GitLab, Gitea, Forgejo or another, reached with a deploy key the
 server makes, or with a token or a password.  Its branches are then checked as any other's.</p>
@@ -33,6 +41,8 @@ then restart the server.</p>{{end}}
 <p class="inset"><button type="button" id="add-repository" class="btn"{{if not .Encryption}} disabled{{end}}>add a repository</button></p>
 </section>
 {{end}}
+<div class="settings-panel" data-panel="models" role="tabpanel">
+{{range .Drift}}<p class="muted inset">{{.}}.</p>{{end}}
 <section class="access-section" id="tasks">
 <h2 class="list-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 4.5v5M6 14.5v5"/></svg>What each task uses</h2>
 <div class="wrap inset scrolls"><table class="grid model-tasks" data-plain>
@@ -97,8 +107,9 @@ provider with one, such as <code>nomic-embed-text</code>, turns search by meanin
 </div>
 <p class="inset"><button type="button" id="add-provider" class="btn">add a provider</button></p>
 </section>
+</div>
 {{with .Articles}}{{$quality := .Quality}}
-<section class="access-section" id="articles">
+<section class="access-section" id="articles" data-panel="articles" role="tabpanel">
 <h2 class="list-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 11a8 8 0 0 1 8 8M5 5a14 14 0 0 1 14 14"/><circle cx="6" cy="18" r="1.5"/></svg>The article watch</h2>
 {{range .Drift}}<p class="muted inset">{{.}}.</p>{{end}}
 <form id="article-watch" class="form-inline article-watch">
@@ -112,6 +123,18 @@ provider with one, such as <code>nomic-embed-text</code>, turns search by meanin
 <p class="muted inset">An empty bound is none.  Past a bound, the rest waits, pending, for the next reading.  The request
 rate spaces the articles out, for a provider that refuses past a few a minute, as a free model's does.  The model that
 reads them is the one reading articles uses, above.</p>
+<h3 class="sub-title">Cleanup <span class="muted">the articles past these bounds are taken away after each reading</span></h3>
+<form id="article-cleanup" class="form-inline article-watch">
+  <label>keep <input name="keep_days" type="number" min="0" max="3650" step="1" value="{{if .Cleanup.KeepDays}}{{.Cleanup.KeepDays}}{{end}}" placeholder="any" aria-label="days an article is kept"> days</label>
+  <label>at most <input name="keep_articles" type="number" min="0" step="1" value="{{if .Cleanup.KeepArticles}}{{.Cleanup.KeepArticles}}{{end}}" placeholder="any" aria-label="articles kept"> articles</label>
+  <label>and <input name="keep_mb" type="number" min="0" step="1" value="{{if .Cleanup.KeepMB}}{{.Cleanup.KeepMB}}{{end}}" placeholder="any" aria-label="megabytes the articles take"> MB</label>
+  <button type="submit" class="btn">save</button>
+  <button type="button" id="clean-up-now" class="btn"{{if not .Cleanup.On}} disabled title="set a bound first"{{end}}>clean up now</button>
+</form>
+<p class="muted inset">{{.Library.Articles}} article{{if ne .Library.Articles 1}}s{{end}} kept, taking {{.LibrarySize}}.  An empty
+bound is none; the oldest go first.  An article still to be read, matched to a branch, found by a research campaign, or
+seen in the last 7 days stays whatever the bounds.  Of one taken away only its source and guid are kept, so that its feed
+does not have it read again.  Cleaning up now also gives the room back to the disk.</p>
 {{with .Retrospective}}
 <h3 class="sub-title">Historical intelligence <span class="muted">each check matched against the articles already read, no model asked</span></h3>
 <form id="retrospective" class="form-inline article-watch">
@@ -126,15 +149,21 @@ reads them is the one reading articles uses, above.</p>
 {{- with .State.LastError}}  The last one failed: <span class="failed">{{.}}</span>.{{end}}
 {{- if not .Kept}}  config.yaml's articles.retrospective applies until this is saved.{{end}}</p>
 {{end}}
-<h3 class="sub-title">Sources <span class="muted">RSS or Atom feeds; a change applies at the next reading</span></h3>
+{{$templates := .Templates}}
+{{range .SourceGroups}}
+<h3 class="sub-title">{{.Title}} <span class="muted">{{.Note}}</span></h3>
 <div class="wrap inset scrolls wide"><table class="grid article-sources">
-<thead><tr><th>Source</th><th>Address</th><th>State</th><th>Last read</th><th>{{term "quality" "Record"}}</th><th class="action"></th></tr></thead>
+<thead><tr><th>Source</th><th>Address</th><th>Read by</th><th>State</th><th>Last read</th><th>{{term "quality" "Record"}}</th><th class="action"></th></tr></thead>
 <tbody>
 {{range .Sources}}
 <tr class="article-source{{if .PausedAt}} paused{{end}}" data-name="{{.Name}}" data-url="{{.URL}}" data-paused="{{if .PausedAt}}true{{else}}false{{end}}">
   <td><b>{{.Name}}</b>{{if eq .Origin "config"}} <span class="tag-soft">from config.yaml</span>{{end}}
     <div class="muted">{{.Articles}} article{{if ne .Articles 1}}s{{end}}{{with .Newest}}, the newest <time datetime="{{.}}">{{.}}</time>{{end}}</div></td>
   <td class="mono source-url">{{.URL}}</td>
+  <td><select class="source-template" aria-label="what reads {{.Name}}">
+    <option value=""{{if not .Template}} selected{{end}}>the model</option>
+    {{- $kept := .Template}}{{range $templates}}<option value="{{.Name}}" title="{{.About}}"{{if eq .Name $kept}} selected{{end}}>template: {{.Name}}</option>{{end}}
+    {{- if and .Template (not (knownTemplate .Template))}}<option value="{{.Template}}" selected>{{.Template}}, unknown: the model reads</option>{{end}}</select></td>
   <td>{{if .PausedAt}}<span class="source-state paused">paused</span><div class="muted">by {{.PausedBy}}, <time datetime="{{.PausedAt}}">{{.PausedAt}}</time></div>
     {{- else if .ReadError}}<span class="source-state failing">failing</span>
     {{- else if .ReadAt}}<span class="source-state reading">read</span>
@@ -149,18 +178,27 @@ reads them is the one reading articles uses, above.</p>
     <button type="button" class="remove-source btn destructive">remove</button></td>
 </tr>
 {{else}}
-<tr><td colspan="6" class="muted">{{if $.Articles.Engines}}No source: only the engines below read for this server.{{else}}The article watch is off: no source is read.  Add one below, or an engine, to start it, without a restart.{{end}}</td></tr>
+<tr><td colspan="7" class="muted">{{.Empty}}</td></tr>
 {{end}}
 </tbody>
 </table></div>
+{{end}}
 <form id="add-source" class="form-inline add-source">
   <label>name <input name="name" maxlength="60" pattern="[A-Za-z0-9][A-Za-z0-9._\-]*" autocomplete="off" spellcheck="false" required placeholder="cert-eu"></label>
   <label class="grow">feed address <input name="url" class="mono" type="url" autocomplete="off" spellcheck="false" required placeholder="https://example.org/feed.xml"></label>
+  <label>read by <select name="template"><option value="">the model</option>{{range $templates}}<option value="{{.Name}}" title="{{.About}}">template: {{.Name}}</option>{{end}}</select></label>
   <button type="submit" class="btn">add a source</button>
 </form>
+<p class="inset"><button type="button" id="open-catalog" class="btn">take sources from the catalog</button>
+  <button type="button" id="import-sources" class="btn">import a file</button>
+  <input type="file" id="import-sources-file" accept=".json,application/json" hidden>
+  <a class="btn" href="/v1/settings/articles/sources/export" download="saarbar-sources.json">export the sources</a></p>
 <p class="muted inset">Adding reads the feed once, and refuses an address that answers no RSS or Atom.  A source's name keys
 its record, so it is fixed once added.  Removing keeps the articles read and the record: adding the name again carries on
-with them.  Every change is in the audit log, with who made it.</p>
+with them.  A template reads an advisory's own record, OSV, CSAF, a CVE record or a vendor's API, with no model asked:
+it costs no tokens, and the budget does not bound it.  The catalog is the sources this binary carries; an export is a
+file another saarbar imports.  Importing does not read the feeds first: the next reading says which fails.  Every change
+is in the audit log, with who made it.</p>
 <h3 class="sub-title">Engines <span class="muted">other saarbar servers whose articles are taken; a change applies at the next reading</span></h3>
 <div class="wrap inset scrolls wide"><table class="grid article-sources article-engines">
 <thead><tr><th>Engine</th><th>Address</th><th>State</th><th>Last taken</th><th class="action"></th></tr></thead>
@@ -200,6 +238,149 @@ sealed{{if not $.Encryption}}, once the server has a secret key: until then, onl
 added{{end}}.  An engine added notifies of what it saw in the last seven days only.  To have only engines read, pause
 or remove the sources.</p>
 </section>
+{{end}}
+{{with .Registries}}
+<section class="access-section" id="registries" data-panel="registries" role="tabpanel">
+<h2 class="list-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5L12 3l9 4.5v9L12 21l-9-4.5zM3 7.5l9 4.5 9-4.5M12 12v9"/></svg>Container registries</h2>
+<p class="muted inset">The images watched from the dashboard are read from their registry with the login kept here for
+its host, if it is given to the image's project, and anonymously otherwise: a person of one project does not have
+another's private image read with a login kept for that one.  A private image needs one; on Docker Hub,
+<code>docker.io</code>, a login also raises the limit on pulls.  Give a token that may only read, where the registry makes them.  The registry has to take
+the login before it is kept, encrypted; it is never shown again.</p>
+{{if not .Encryption}}<p class="failed inset">No secret key is set, so no login can be kept, and every registry is read
+anonymously.  Make one with <code>openssl rand -base64 32</code>, name its file in <code>secrets.key_file</code> or set
+<code>SAARBAR_SECRET_KEY</code>, then restart the server.</p>{{end}}
+<div class="wrap inset scrolls wide"><table class="grid registry-logins" data-plain>
+<thead><tr><th>Registry</th><th>User</th><th>Password or token</th><th>Projects</th><th class="action"></th></tr></thead>
+<tbody>
+{{range .Logins}}
+<tr class="registry-login" data-host="{{.Host}}" data-username="{{.Username}}" data-projects="{{range $i, $p := .Projects}}{{if $i}} {{end}}{{$p}}{{end}}">
+  <td><b class="mono">{{.Host}}</b><div class="muted">set by {{.UpdatedBy}}, <time datetime="{{.UpdatedAt}}">{{.UpdatedAt}}</time></div></td>
+  <td class="mono">{{.Username}}</td>
+  <td>{{with .SecretHint}}<span class="mono">{{.}}</span>{{else}}<span class="muted">kept, encrypted</span>{{end}}</td>
+  <td>{{range $i, $p := .Projects}}{{if $i}}, {{end}}<span class="mono">{{$p}}</span>{{else}}<span class="muted">none: no image is read with it</span>{{end}}</td>
+  <td class="action"><button type="button" class="change-login btn">change</button>
+    <button type="button" class="remove-login btn destructive">remove</button></td>
+</tr>
+{{else}}
+<tr><td colspan="5" class="muted">None yet: every registry is read anonymously.</td></tr>
+{{end}}
+</tbody>
+</table></div>
+<form id="registry-login" class="form-inline add-source">
+  <label>registry <input name="host" required autocomplete="off" spellcheck="false" placeholder="ghcr.io"></label>
+  <label>user <input name="username" required autocomplete="off" spellcheck="false" placeholder="robot"></label>
+  <label class="grow">password or token <input name="secret" type="password" autocomplete="new-password" spellcheck="false"></label>
+  <fieldset class="login-projects"><legend>reads the images of</legend>
+    {{range .Projects}}<label class="check"><input type="checkbox" name="projects" value="{{.Slug}}"> {{.Name}}</label>{{end}}</fieldset>
+  <button type="submit" class="btn"{{if not .Encryption}} disabled{{end}}>keep the login</button>
+</form>
+</section>
+{{end}}
+{{with .Webhooks}}
+<section class="access-section" id="webhooks" data-panel="webhooks" role="tabpanel" data-encryption="{{.Encryption}}">
+<h2 class="list-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>Incoming webhooks</h2>
+<p class="muted inset">A forge tells the server what was pushed.  A push to a branch the server monitors has it checked
+at once, rather than at its next period; a pull request, or a merge request, opened, reopened or given commits has its
+head checked, linked to it, as <code>POST /v1/checks</code> does.  A pull request from a fork is not checked, nor a
+branch the server has no repository for.  A forge acts only for the repositories of the hosts named beside it: GitHub's
+and GitLab's public ones when none is, and none at all for Gitea and Forgejo until it is, so that one forge's secret has
+no other forge's repository checked.  In the forge, add a webhook with the address below, the content type JSON, and
+the secret the server makes, which it shows once.</p>
+{{if not .Encryption}}<p class="failed inset">No secret key is set, so no webhook secret can be kept, and no forge's
+deliveries read.  Make one with <code>openssl rand -base64 32</code>, name its file in <code>secrets.key_file</code> or
+set <code>SAARBAR_SECRET_KEY</code>, then restart the server.</p>{{end}}
+<div class="wrap inset scrolls wide"><table class="grid incoming-webhooks" data-plain>
+<thead><tr><th>Forge</th><th>Address to give it</th><th>Repositories on</th><th>Acts on</th><th>Secret</th><th class="action"></th></tr></thead>
+<tbody>
+{{range .Forges}}
+<tr class="incoming-webhook" data-forge="{{.Name}}" data-address="{{$.Origin}}{{.Path}}">
+  <td><b>{{.Title}}</b>{{if .Read}}<div class="muted">set by {{.UpdatedBy}}, <time datetime="{{.UpdatedAt}}">{{.UpdatedAt}}</time></div>{{else}}<div class="muted">not read</div>{{end}}</td>
+  <td class="mono">{{$.Origin}}{{.Path}}</td>
+  <td><input name="hosts" value="{{.HostList}}" aria-label="the hosts of {{.Title}}'s repositories" autocomplete="off" spellcheck="false" placeholder="{{with .PublicHosts}}{{.}}{{else}}gitea.example.org{{end}}">
+    {{if .Idle}}<div class="failed">acts for no repository until its hosts are named</div>{{end}}</td>
+  <td><label class="check"><input type="checkbox" name="push"{{if .Acts "push"}} checked{{end}}> pushes</label>
+    <label class="check"><input type="checkbox" name="pull_request"{{if .Acts "pull_request"}} checked{{end}}> pull requests</label></td>
+  <td>{{if .Read}}<span class="mono">{{.SecretHint}}</span>{{else}}<span class="muted">none</span>{{end}}</td>
+  <td class="action">{{if .Read}}<button type="button" class="save-incoming btn">save</button>
+    <button type="button" class="new-incoming-secret btn">new secret</button>
+    <button type="button" class="remove-incoming btn destructive">remove</button>{{else}}<button type="button" class="save-incoming btn"{{if not $.Webhooks.Encryption}} disabled{{end}}>read its webhooks</button>{{end}}</td>
+</tr>
+{{end}}
+</tbody>
+</table></div>
+<h2 class="list-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21V9M7 14l5-5 5 5M5 3h14"/></svg>Outgoing webhooks</h2>
+{{with .Outgoing}}
+<p class="muted inset">A branch's webhook targets receive every message it is sent as JSON, posted to an HTTPS address
+on one of these hosts and no other, so that no one adding a target has the server post into its own network.  Hosts set
+here are held to the outside, whatever their names resolve to: only config.yaml's may lead inside.  With a
+secret, <code>X-Saarbar-Signature</code> is <code>sha256=</code> and the HMAC-SHA256 of the body under it.
+{{if eq .Origin "config"}}Until saved here, config.yaml's <code>webhooks</code> applies.{{else}}Set by {{.UpdatedBy}},
+<time datetime="{{.UpdatedAt}}">{{.UpdatedAt}}</time>.{{end}}</p>
+{{if $.SetsOutgoing}}
+<form id="outgoing-webhooks" class="form-inline add-source">
+  <label class="grow">hosts <input name="hosts" value="{{.HostList}}" autocomplete="off" spellcheck="false" placeholder="hooks.example.org, automation.example.com"></label>
+  <label>signed <select name="secret">
+    <option value="keep">{{if .Signed}}with the secret {{if .SecretHint}}{{.SecretHint}}{{else}}of config.yaml{{end}}{{else}}by nothing{{end}}</option>
+    <option value="new"{{if not $.Webhooks.Encryption}} disabled{{end}}>with a new secret</option>
+    {{if .Signed}}<option value="none">by nothing</option>{{end}}
+  </select></label>
+  <button type="submit" class="btn">save</button>
+</form>
+{{else}}
+<p class="inset outgoing-hosts">{{range $i, $h := .Hosts}}{{if $i}}, {{end}}<span class="mono">{{$h}}</span>{{else}}<span class="muted">No host: no webhook target is posted to.</span>{{end}}</p>
+<p class="muted inset">Only an owner, whom the configuration names, changes these hosts.</p>
+{{end}}
+{{end}}
+</section>
+<dialog id="webhook-secret" class="modal" aria-labelledby="webhook-secret-title">
+  <h2 id="webhook-secret-title">The webhook's secret</h2>
+  <p class="token-once">The secret is shown this once: give it to the other side now.  A new one can be made later, in
+  place of this one.</p>
+  <label class="field" id="webhook-secret-address">Address <input class="mono" readonly></label>
+  <label class="field">Secret <input id="webhook-secret-value" class="mono" readonly></label>
+  <div class="actions">
+    <button id="webhook-secret-done" type="button" class="btn quiet">Done</button>
+  </div>
+</dialog>
+{{end}}
+<section class="access-section mcp-settings" id="mcp" data-panel="mcp" role="tabpanel">
+<h2 class="list-title"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9l3 3-3 3M13 15h3"/></svg>Connect a coding agent</h2>
+<div class="inset">{{template "mcp-connect" .Connect}}</div>
+<h3 class="sub-title">What an agent may call <span class="muted">with what you may do, no more</span></h3>
+{{with .Tools}}
+<div class="wrap inset routes">
+  {{range .}}
+  <div class="tool">
+    <h4><code>{{.Name}}</code> {{if .ReadOnly}}<span class="tool-kind">reads</span>{{else}}<span class="tool-kind acts">acts</span>{{end}}</h4>
+    <p>{{.Description}}</p>
+  </div>
+  {{end}}
+</div>
+{{else}}
+<p class="muted inset">This server was started without the list of tools.</p>
+{{end}}
+<p class="muted inset">Each tool's parameters, <code>saarbar mcp</code> for a client that starts its servers itself, and
+the Claude Code skills built on these tools are on <a href="/api#mcp">the API page</a>.  Your tokens are yours alone:
+another admin sees and revokes only theirs.</p>
+</section>
+{{if .Articles}}
+<dialog id="source-catalog" class="modal wide" aria-labelledby="source-catalog-title">
+  <h2 id="source-catalog-title">Take sources from the catalog</h2>
+  <p class="muted">The sources this binary carries that this server does not keep yet.  Those a template reads cost no
+  tokens; the others are read by the model.</p>
+  <h3>Read by a template</h3>
+  <ul id="catalog-templated" class="picker catalog-list"></ul>
+  <h3>Read by the model</h3>
+  <ul id="catalog-modelled" class="picker catalog-list"></ul>
+  <p id="catalog-empty" class="muted" hidden>Every source of the catalog is kept already.</p>
+  <p id="catalog-error" class="failed" role="alert" hidden></p>
+  <div class="actions">
+    <button id="catalog-all" type="button" class="btn quiet">choose all</button>
+    <button id="catalog-cancel" type="button" class="btn quiet">Cancel</button>
+    <button id="catalog-add" type="button" class="btn quiet">Add the chosen</button>
+  </div>
+</dialog>
 {{end}}
 <dialog id="provider-setter" class="modal" aria-labelledby="provider-title" data-encryption="{{.Encryption}}">
   <h2 id="provider-title">Add a provider</h2>
@@ -263,6 +444,7 @@ or remove the sources.</p>
   </div>
 </dialog>
 {{end}}
+<script defer src="/static/connect.js"></script>
 <script defer src="/static/settings.js"></script>
 {{template "foot"}}
 {{define "fallback-row"}}<tr class="model-fallback" data-task="{{.Task}}">

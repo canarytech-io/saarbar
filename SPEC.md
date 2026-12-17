@@ -115,16 +115,23 @@ at the next.  A change of it applies to the calls made after.  Embeddings take n
 
 Reading articles and answering questions may fall back on other models, five at most, in
 order, each a provider and a model: a request their own model refuses for now (429), fails
-(a 5xx), or that does not reach it, in time or at all, goes to the next, and the first that
-answers is taken.  A model that answers wrongly, or a request refused for its own sake, a
-4xx, goes to no other, and neither does one its caller gave up.  A fallback has options of
+(a 5xx, or a 400 saying no model is loaded, as LM Studio answers once it has unloaded an
+idle one), or that does not reach it, in time or at all, goes to the next, and the first that
+answers is taken.  A model that answers wrongly, or a request refused for its own sake, any
+other 4xx, goes to no other, and neither does one its caller gave up.  A fallback has options of
 its own, its reasoning effort, context, keep-alive and calls at once, each checked against
 its own provider, since a fallback is usually another server, with another context and
 another number of requests it takes at once.  One it leaves unset is the task's.  The
 upstream providers stay with the task's own model, and a fallback takes no other option.  What every model asked cost is counted, and an article read, or an answer given, by
 a fallback names it, as `kind:model`, rather than the task's own.  When none answers, the
 error names each model and is the last one's: a refusal for now keeps an article pending,
-as it does without fallbacks.  A fallback whose key will not open is left out, and the
+as it does without fallbacks.  So does a failure to answer while the model has answered no
+reading for a quarter of an hour, the server being down rather than the article at fault:
+no attempt is counted, the reading stops asking after five, and the next reading comes in
+ten minutes rather than at the end of its period.  Once the model answers again, a failure
+to answer an article counts against its three attempts as any failure does.  So does a
+request the server took and did not answer in time, whether or not it answered others: the
+article is too long for it, and would be again.  A server not reached in time is down.  A fallback whose key will not open is left out, and the
 settings page says so; a task whose own model cannot be used goes on with those it falls
 back on.  Embeddings fall back on none, since another model's vectors do not compare with
 those the index holds.
@@ -477,10 +484,25 @@ or the period differs, the log and the settings page say so, the settings applyi
 
 `GET /v1/settings/articles` answers the settings and every source with its last reading.
 `PUT /v1/settings/articles` sets the period, as a duration, the prefilter, the budget and
-the rate, `rate_per_minute`.
-`POST /v1/settings/articles/sources` adds a source, answering 201, 400 for a name or an
-address refused and 409 for a name already kept; `PATCH` and `DELETE
-/v1/settings/articles/sources/{name}` change one, by its `url` or `paused`, and remove it.
+the rate, `rate_per_minute`.  The settings also answer the cleanup, under `cleanup`, and
+how many articles are kept and the bytes they take, under `library`.
+`PUT /v1/settings/articles/cleanup` sets the cleanup, `keep_days`, `keep_articles` and
+`keep_mb`, from 0, no bound, to 3650 days, 100,000,000 articles and 1,000,000 MB, answering
+the settings; `POST /v1/articles/cleanup` cleans up now and answers how many articles it
+took away, `removed`, and the `library` left.  Both are an admin's.
+`POST /v1/settings/articles/sources` adds a source, `name`, `url` and `template`, answering
+201, 400 for a name, an address or a template refused and 409 for a name already kept;
+`PATCH` and `DELETE /v1/settings/articles/sources/{name}` change one, by its `url`,
+`template` or `paused`, and remove it.
+`GET /v1/settings/articles/catalog` answers the templates a source may name and the catalog,
+the sources the binary carries, each with whether a source of its name is kept.
+`GET /v1/settings/articles/sources/export` answers the sources kept as a file,
+`{"saarbar_sources": 1, "sources": [{"name", "url", "template", "paused"}]}`, and `POST
+/v1/settings/articles/sources/import` takes such a file, from another server or from the
+catalog: it adds the sources not kept, their feeds not read first, and answers `added` and
+`skipped`, each with why: a name kept already or refused, an address that is no http one, a
+template this server does not have.  A file of another format, or of more than 500 sources,
+is refused whole.
 `POST /v1/settings/articles/engines` adds an engine, `name`, `url` and `token`, once its
 feed answers to the token, answering 201, 400 for a name, an address or a token refused and
 409 for a name already kept; a token where the server has no secret key is refused.
@@ -493,9 +515,37 @@ Every change is recorded in the audit log, kind `articles`, never with a token. 
 makes the server call any host, a private one included, which is why only an admin may
 give one.
 
-An article is recorded when first seen and is read by the model once.  The first reading of
+A source is read by the model, or by a template: a reader written for the format of an
+advisory feed, which takes the advisory's own record rather than its prose and asks no
+model, so it costs no tokens and the budget does not bound it.  `osv` reads the OSV entry
+of the DSA, DLA or GHSA the item names; `cve` the CVE record the title names, or those a
+commit of the CVE program's list adds, from that list; `msrc` Microsoft's update guide, from
+its API, whose pages give a plain request no text; `redhat-csaf` and `cisa-csaf` the CSAF
+document of a Red Hat or CISA ICS advisory; `ubuntu-usn` an Ubuntu notice's JSON record; and
+`gentoo-glsa` a Gentoo advisory's XML record.  A template gives what the model would: the
+identifiers, the worst severity the record gives, a summary, the vendor, the products, the
+packages with the versions fixed, and whether it is exploited.  A package a distribution
+fixes in several releases, each its own way, is given no version, the matcher telling the
+releases apart no more than the distribution's name: its match is undetermined, and the
+products say each release's fix.  A record not published yet, or an item naming none, fails
+the reading, counted as an attempt.  A source naming a template the binary does not have, as
+one imported from a newer one, is read by the model.
+
+An article is recorded when first seen and is read by the model, or its template, once.  The first reading of
 a source reads the articles published in the last three days and records the older ones as
-seen.  When the feed carries only a summary, the article's page is read instead, as text.
+seen.  When the feed carries only a summary, the article's page is read instead, as text,
+unless other items of the source link to the same page: that page lists them all, an index
+of upcoming advisories, and each is read from what the feed carries of it.  One the feed no
+longer lists, with nothing of its own to read, is not read from the backlog: it is marked
+failed rather than left pending for good.  A feed that gives an article a new guid at each
+reading, as CrowdStrike's does, has it recorded once: an item at the address and under the
+title of one its source recorded already is that article.  A pending
+article whose page answers with no text, a page a script builds, or answers 404 or 410, is
+marked failed at once rather than left pending for good: read again, it would give none
+again.  A page that fails for now, a 429, a 5xx or a connection cut short, with no summary
+in the feed to read in its place, skips the article, the attempt counted, as does a page, or
+a template's record, that does not answer within 45 seconds; the reading goes on with the
+next, and the article is marked failed after three.
 
 Some sites turn a program away: a 401, 403, 429, 503 or a CDN's 52x, a connection cut
 short, or a challenge page answered in place of the feed.  With `articles.browser` set, the
@@ -513,15 +563,23 @@ public address of the host it runs on.  It runs beside the server under the comp
 `browser` profile, `POST /fetch {"url"}`, one page at a time; adding a source checks its
 feed the same way.
 
-Unless the prefilter is turned off, the model reads only the articles that name a package
-some inventory holds: its name, or the last part of a scoped, path-like or Maven name of at
-least four letters, as a word of its own.  The others are recorded as unrelated.
+The articles read are a library of every vulnerability they report, and the matching a
+second step over it: only what the library says is in a package is matched against the
+inventories.  With the prefilter turned on, the model reads only the articles that name a
+package some inventory holds: its name, or the last part of a scoped, path-like or Maven
+name of at least four letters, as a word of its own.  The others are recorded as unrelated.
+It is off unless turned on, so that the library holds what no branch installs too.
 
-The model says whether the article reports a vulnerability in, or a malicious release of, a
-package published in a registry; a one-sentence summary; the severity the article gives; the
-identifiers it gives; and each package it reports affected, with its ecosystem and the
-versions the article states: the first affected, the fix, the last affected, or a list.
-What the article does not state is left empty, never guessed.  Its answer is constrained to
+The model says whether the article reports a vulnerability in, or a malicious release of,
+any software, hardware or service; a one-sentence summary; the severity the article gives;
+the identifiers it gives, a vendor's advisory's included; what the flaw is in, `affects`: a
+`package` a registry publishes, a `product` installed otherwise (an operating system, an
+appliance, firmware), or a `service`; the `vendor` and the `products` it names; whether it
+says the flaw is `exploited`; and each package it reports affected, with its ecosystem and
+the versions the article states: the first affected, the fix, the last affected, or a list.
+A product or a service names no package, so nothing matches it to a branch: it is kept in
+the library, the weekly report and the feeds.  What the article does not state is left
+empty, never guessed.  Its answer is constrained to
 a JSON schema.  A reading that fails is retried at the next reading of the source, three
 times in all.  A model server refusing for now, `429 Too Many Requests`, is no failure: the
 article stays pending with why, no attempt counted, the other articles are read, and the
@@ -529,6 +587,13 @@ next request waits 15 seconds, each refusal after it twice as long, up to five m
 until an answer comes.  After five refusals in a reading, the model is asked nothing more
 until the next; the articles left wait, untried.  A source is failing only when its feed
 cannot be read: an article the model did not read is shown as its own.
+
+An admin puts back to be read, under the current instructions, the articles of the last
+days the library may lack, `POST /v1/articles/reread {"days"}`, from 1 to 90: those a model
+read as no vulnerability under earlier instructions, and those the prefilter kept from the
+model, of the sources this server reads: an article taken from an engine, or of a source
+removed, stays as it is.  They are read from their pages by the next readings, within the budget, the backlog
+counting its window from when they were put back; the answer, 202, says how many.
 
 What the model is asked per period may be bounded: a number of articles, and of tokens read
 and written as the model server reports them.  Once a period's budget is spent, the model
@@ -584,6 +649,16 @@ advisory watch later reports the vulnerability for that package, its message nam
 article that reported it first.  When a database
 records the vulnerability, the advisory watch and the next check report it as they report
 any other.  Articles and their matches are dropped after the retention's number of days.
+
+An admin may clean the articles up sooner, on the settings page: past an age in days, past a
+number of articles, and past a size in megabytes that the tables of the articles and their
+indexes take, each 0 for no bound.  After each reading, the articles past a bound are taken
+away, the oldest first, until every bound is met or none is left that may go: an article
+still to be read, matched to a branch, found by a research campaign, or seen in the last
+seven days stays whatever the bounds.  Of an article taken away only its source and guid
+are kept, so that a feed listing it still does not have it recorded, and read, again.  The
+room freed goes to the articles read next; cleaning up now, from the settings page, also
+gives it back to the disk.
 
 An article is read once, but what it reports goes on being matched.  The packages an article
 read as reporting a vulnerability names are indexed, one row a package and range, when it
@@ -1193,7 +1268,8 @@ For all requests and responses:
 - A body, when present, is in JSON format.
 - The dates are in ISO-8601 format, UTC.
 
-Every route but the liveness probe requires the bearer token, sent as
+Every route but the liveness probe and a forge's deliveries, which their signature lets in
+(see [Incoming webhooks](#incoming-webhooks)), requires the bearer token, sent as
 `Authorization: Bearer <token>`, a person's personal token in the same header, or, on the
 public listener, a person signed in.  Asking for a check accepts a second, narrower token
 as well, so that a caller which only does that cannot read what every repository holds; `/metrics` accepts a third, which opens nothing
@@ -1274,9 +1350,11 @@ the configuration no longer names is refused.  Making and revoking one is audite
 `personal_token`.
 
 The API page makes them under **Connect an agent**, which the menu at the sidebar's foot
-links to: the token is shown once, in the command that registers the server with Claude
+links to, and so does the settings page's **MCP** tab, for an admin, beside the tools an agent
+may call: the token is shown once, in the command that registers the server with Claude
 Code and the configuration that does with Codex, and the page lists the person's tokens,
-each revoked with a click.
+each revoked with a click.  Either way the tokens are the person's own: an admin sees and
+revokes no one else's.
 
 A browser cannot set that header, so a dashboard link may carry the token as a `token` URL
 parameter: the server moves it into a cookie and redirects to the same URL without it, and
@@ -1422,6 +1500,17 @@ are files, and the server's values reach them through data attributes or a JSON 
 | `DELETE /v1/vulns/<repository>/<branch>/notify/google_chat/<id>` | Remove one.  Answers as `GET`.     |
 | `POST /v1/vulns/<repository>/<branch>/notify/webhook`            | Add a JSON webhook.  As `GET`.     |
 | `DELETE /v1/vulns/<repository>/<branch>/notify/webhook/<id>`     | Remove one.  Answers as `GET`.     |
+| `POST /v1/webhooks/<forge>`                         | A forge's delivery, signed.  See below.            |
+| `GET /v1/settings/webhooks`                         | The webhook settings, no secret.  Admin.           |
+| `PUT /v1/settings/webhooks/incoming/<forge>`        | Read a forge's deliveries, for its hosts.  Admin.  |
+| `DELETE /v1/settings/webhooks/incoming/<forge>`     | Stop reading them.  Admin.                         |
+| `PUT /v1/settings/webhooks/outgoing`                | Where the webhook targets may post.  Owner.        |
+| `GET /v1/settings/registries`                       | The registries' logins, no secret.  Admin.         |
+| `PUT /v1/settings/registries/<host>`                | Keep a registry's login, once it took it.  Admin.  |
+| `DELETE /v1/settings/registries/<host>`             | Remove it.  Admin.                                 |
+| `GET /v1/images[/<name>]`                           | The images watched, or one.  See [Watched images](#watched-images). |
+| `PUT /v1/images/<name>`                             | Watch an image, or change its watch.  201 when new. |
+| `DELETE /v1/images/<name>`                          | Stop watching it, its branches going with it.      |
 | `GET /v1/vulns/<repository>/<branch>/checks`        | History, most recent first.  Paged.                |
 | `GET /v1/vulns/<repository>/<branch>/checks/latest` | Result of the most recent check.                   |
 | `GET /v1/vulns/<repository>/<branch>/checks/<id>`   | Result of one check.                               |
@@ -1433,11 +1522,17 @@ are files, and the server's values reach them through data attributes or a JSON 
 | `PUT /v1/vulns/<subject>/<version>/vex`             | Apply a VEX document to it, and check it.          |
 | `GET /v1/vulns/<subject>/<version>/vex`             | The VEX document uploaded, as it was sent.         |
 | `DELETE /v1/vulns/<subject>/<version>/vex`          | Stop applying it, and check the subject without.   |
+| `GET /v1/machines`                                  | The machines.  See [Monitored machines](#monitored-machines). |
+| `POST /v1/machines`                                 | Make a machine, and answer its token once.          |
+| `POST /v1/machines/<name>/<environment>/token`      | Make it a new token, which stops the one before.    |
+| `GET /v1/machines/<name>/<environment>/script`      | The script it reports with.  Its token alone.       |
+| `POST /v1/machines/<name>/<environment>/report`     | What it reports, and its check.  Its token alone.   |
 | `GET /v1/inventory?package=<name>`                  | Where a package is installed.  See below.          |
 | `GET /v1/advisories`                                | What the advisory watch matched.  See below.       |
 | `GET /v1/articles`                                  | What the article watch read and matched.           |
 | `POST /v1/articles/{id}/read`                       | Has the model read an article at once.  Admin.     |
 | `POST /v1/articles/reconcile`                       | Reconciles the inventories now.  Admin.            |
+| `POST /v1/articles/reread`                          | Reads the last days' articles again.  Admin.       |
 | `GET /v1/reports/weekly`                            | What the article watch saw in a week.              |
 | `GET /v1/feed/articles`                             | The articles read, in turn, for another server.    |
 | `GET /v1/feed/osv/all.zip`, `/v1/feed/osv/<id>`     | The vulnerabilities reported, as OSV records.      |
@@ -1483,8 +1578,8 @@ are files, and the server's values reach them through data attributes or a JSON 
 | `GET /healthz`                                      | Liveness, and the version of the running build.    |
 | `GET /metrics`                                      | Prometheus metrics.  See [Metrics](#metrics).      |
 
-The listings take `source=dashboard`, `source=request` or `source=sbom` to show one kind of
-branch, `source=monitored` for every one but a request's, and all of them when it is absent.
+The listings take `source=dashboard`, `source=request`, `source=sbom` or `source=image` to show
+one kind of branch, `source=monitored` for every one but a request's, and all of them when it is absent.
 
 `GET /v1/inventory` searches the inventory.  `package` is required; `contains=true` matches
 any name holding it; `ecosystem`, `introduced` and `fixed` narrow the answer as described
@@ -1505,7 +1600,15 @@ shows the same at `/advisories`.
 article; the articles the model read under `articles`; each source's quality under
 `sources`; and under `watch` whether it runs, its period, sources, model and prefilter.  It
 takes the parameters `GET /v1/advisories`
-takes.  The dashboard shows the same at `/articles`.
+takes, and `offset`: the articles come `limit` at a time, most recently seen first, past the
+first `offset`, the answer giving its `offset`, `more` when others come after, and `total`,
+how many articles the model was asked to read in all.  The dashboard shows the same at
+`/articles`, a page of fifty at a time with links to the newer and the older, the total in
+its heading.
+
+The quality of the sources and threats is assessed from a year of articles and every
+threat; the server keeps the assessment for a minute, so that the pages asking for it do
+not each make it again.
 
 `GET /v1/reports/weekly` answers what the article watch saw in one ISO week, Monday to
 Monday in UTC, `?week=2026-W49`, the current one unless given; a week that is no ISO week
@@ -1518,7 +1621,9 @@ lineages; only an identifier a database gives counts, CVE, GHSA and the like, ne
 model wrote in its place, and an article naming more than three joins none by them, so that
 a bulletin does not join every flaw it lists; each with when it was first reported, the
 earliest an article of it was published, or seen when it gives no date, and when the server
-first saw one, `found`, a star marking those it first saw today, in UTC, `today`; the page opens them newest first
+first saw one, `found`, a star marking those it first saw today, in UTC, `today`; the
+packages and the `products` it is in, and `exploited_reported` when an article says it is
+exploited, which ranks it with those CISA lists; the page opens them newest first
 reported, and the API answers them installed ones first, then the exploited, then by severity and accounts, the
 first 100; the 25 packages most reported; and what each source gave.  The articles are
 everyone's, the matches the scope's.  The dashboard shows the same at `/reports/weekly`.
@@ -1683,11 +1788,69 @@ and text the e-mail carries, and an event saying its kind (a check's new vulnera
 advisories matched since a check, the packages an article reports, the vulnerabilities CISA
 lists that the branch installs, a threat's change or the digest of those waiting, an
 alert's escalation, a test asked for), the repository, the branch, the dashboard's page and the
-findings or matches themselves, as the API answers them.  The address must be on a host the
-configuration names, so that whoever adds a webhook cannot have the server post into its own
-network; without one, no webhook is accepted.  The address is kept like a Chat webhook's,
-never answered whole.  A configured secret signs each body with HMAC-SHA256.  Redirects are
-not followed, and an answer other than 2xx fails the delivery.
+findings or matches themselves, as the API answers them.  The address must be on a host an
+owner allows, so that whoever adds a webhook cannot have the server post into its own
+network; without one, no webhook is accepted.  The hosts and the secret are the settings
+page's once an owner saves them there, and config.yaml's `webhooks` until then; saving keeps
+config.yaml's secret, sealed, unless another is asked for.  An admin reads them and does not
+change them.  A host the page saves is never `localhost`, a name under `.localhost`, or a
+loopback, private, link-local, shared (100.64.0.0/10) or unspecified address, and a target
+on one is posted to only where its name resolves outside this network, checked as each
+connection opens: config.yaml's hosts alone may lead inside, as whoever runs the server
+chose.  Once the page saved its own, the server says as it starts, with a warning naming
+both lists of hosts, that config.yaml's `webhooks` differ and are not read.  The hosts are
+read at each delivery, so a target on a host no longer allowed is refused as it is sent.  The address is kept like
+a Chat webhook's, never answered whole.  A secret signs each body with HMAC-SHA256.
+Redirects are not followed, and an answer other than 2xx fails the delivery.
+
+### Incoming webhooks
+
+A forge tells the server what was pushed, at `POST /v1/webhooks/<forge>`: `github`,
+`gitlab`, or `gitea`, which reads Forgejo's deliveries too.  An admin turns each on from the
+settings page, which makes its secret, 64 hexadecimal characters, shows it once and keeps it
+sealed under the secret key: without one, no forge's deliveries are read.  A forge not turned
+on is answered 404.  Only a `POST` to `/v1/webhooks/github`, `gitlab` or `gitea` is let in
+without a token: any other method or path under `/v1/webhooks/` is held to authentication
+like any other request.
+
+Each forge acts only for the repositories of the hosts the settings page names beside it,
+`github.com` for GitHub and `gitlab.com` for GitLab when it names none, and none for Gitea
+and Forgejo until it does: a signature says which forge sent a delivery, not that the
+repository it names is that forge's, so that one forge's secret has no repository of
+another host checked.  A host is a name, in any case, its port not counted: a forge serving
+git over SSH on another port is the same host.  A Gitea turned on before forges had hosts
+acts for none, which the settings page and a warning as the server starts say.
+
+A delivery carries no token.  Its signature is what lets it in, on either listener: GitHub's
+`X-Hub-Signature-256` and Gitea's `X-Gitea-Signature` or Forgejo's `X-Forgejo-Signature`,
+the HMAC-SHA256 of the body under the secret, and GitLab's `X-Gitlab-Token`, the secret
+itself, each compared in constant time.  A delivery that does not carry it is answered 401,
+one over 8 MiB 413, one that is not JSON 400.  Once let in it may ask for checks of any
+repository the server holds on its forge's hosts, as the request token may, and for nothing
+else.
+
+- A **push** to a branch the server monitors queues a check of it at once, as the
+  dashboard's *check now* does.  A push to a branch nobody added, to a branch a request
+  created, to a tag, or deleting a branch, checks nothing.
+- A **pull request**, or a merge request, opened, reopened or given commits has its head
+  checked as [requested checks](#requested-checks) are, its branch created when absent, and
+  linked to the pull request when its address is a page of the repository.  The answer
+  does not wait for the check: a forge gives up after a few seconds.  A pull request from a
+  fork is not checked, since the server never clones an address nobody entered.
+
+Each forge acts on both events, or on the one the settings page leaves ticked.  The
+repository is the one stored under any of the addresses the delivery gives on the forge's
+hosts, whatever its spelling.  What the server has nothing to do with, a branch nobody
+added, a repository it does not hold or on another host, an event it does not read, or a
+push while a check of the branch is still queued, which reads its latest commit as it
+starts, is answered 200 with `ignored` saying why, so that the forge records the delivery as
+received and an organization's webhook, which delivers every repository's events, raises no
+failure.  A check queued is answered 202 with its `check_id`.  A push while a check of the
+branch runs, or a pull request's new head while one is queued or running, has another
+queued once that one ends, in place of any other waiting to, so that the branch ends at the
+commit pushed last: it is answered 202 with `status` `following` and the `running_check_id`
+it follows.  What is to follow is kept in memory, and a restart forgets it, the branch's
+next period checking its latest commit.  A forge's ping is answered 200.
 
 ## Dashboards
 
@@ -1698,6 +1861,7 @@ not followed, and an answer other than 2xx fails the delivery.
 | `GET /dashboard/<repository>/<branch>` | Same, for one branch                              |
 | `GET /threats`, `/threats/<id>`        | The threats, and one in full                      |
 | `GET /inventory`                       | Where a package is installed                      |
+| `GET /machines`                        | The machines, and the command one reports with    |
 | `GET /advisories`, `/articles`, `/research` | What the watches and the campaigns found     |
 | `GET /graph`                           | The threat graph                                  |
 | `GET /ask`                             | Questions about the threats                       |
@@ -1712,7 +1876,7 @@ Every action of a page that takes something away, or changes who sees what, asks
 dialog of the page's own that names what it acts on and says what goes with it, the safe
 answer holding the focus: deleting a branch, removing a person, a role, a group or one of its
 members, a grant, a project, a project's icon, a provider, an article source, a repository
-added by hand, a VEX, a conversation or a token; moving a repository to another project;
+added by hand, a VEX, a conversation, a token or a machine's token; moving a repository to another project;
 making someone an admin or no longer one; making a new key for a repository and forgetting its
 host's keys.  A button that sends a change is greyed until the answer, so that it is not sent
 twice, and a refusal is said in the API's own words.
@@ -1841,13 +2005,14 @@ of what the reader may see.
 The global dashboard opens on the overview: the threats affecting the branches by severity,
 and tiles for what is known exploited, of high maturity, under an open alert, not triaged
 and told by articles alone, each a link to those threats.  A control beside it uploads an
-SBOM.  The monitored branches follow, in a card per project with what is unassigned last,
+SBOM, and another, for those holding `branches` somewhere, watches a container image (see
+[Watched images](#watched-images)).  The monitored branches follow, in a card per project with what is unassigned last,
 each card heading the findings of its branches added up, or, with `one list`, in one table.
 A card folds, and stays folded in that browser, until its project is opened on its own, as
 from the sidebar, which unfolds it.  A card's heading carries two controls for
 a reader who may use them, each in the HTML only then: one adds a branch, for those holding
-`branches` where an organization is configured, and one uploads an SBOM, for those holding
-`sbom`.  The heading of what is in no project, an owner's or an admin's, carries them too, and
+`branches` where an organization is configured, one watches an image, for those holding
+`branches`, and one uploads an SBOM, for those holding `sbom`.  The heading of what is in no project, an owner's or an admin's, carries them too, and
 adds to no project.  Each opens the same dialog as the control at the top of the page, starting
 on that project and naming it in its heading, which follows a later change of the choice.
 Closing it puts the choice back.  When the answer says that what was added landed in another
@@ -2030,6 +2195,109 @@ checkouts, answering 204.  Every route is an admin's alone: the keys and credent
 other systems.  A repository added by hand outlives its last branch, keeping its key, and goes
 only when removed.  Every change is in the audit log, with who made it and never a secret.
 
+## Watched images
+
+A container image is watched from its registry: **watch image** on the dashboard, or the same
+button on a project's row, for those holding `branches`, or `PUT /v1/images/<name>`.  A watch
+names the image without a tag, as `nginx`, `ghcr.io/team/api` or
+`registry.example.org:5000/team/api`, read as docker reads it, an image of Docker Hub's
+library under `library/`; the name the dashboard shows it under, at most 100 letters, digits,
+`.`, `_` and `-`, unique among the repositories and the SBOM subjects; the platform a
+multi-platform image is read for, `linux/amd64` unless another, as `linux/arm64`, is given;
+and which tags it follows:
+
+- `all`, every tag the registry lists;
+- `pattern`, the tags a regular expression matches, in Go's syntax, as `^1\.27\.`;
+- `tag`, one tag, wherever it is moved;
+- `digest`, one image by its `sha256:` digest, which never changes.
+
+An image named with a tag or a digest and no mode follows that one.  A watch of every tag or
+of a pattern follows the 50 highest versions at most, the tags compared with their runs of
+digits as numbers, and says how many it left out; a registry listing more than 10,000 tags is
+read only that far.  A listing that gives a page already read as the next, or runs past 1,000
+pages, or a page that names no list of tags, `"tags": null`, where an image with none gives an
+empty list, is a reading that fails.
+
+A watch makes a repository with no address, in the project the request names, or the
+caller's only one: its branches, of source `image`, are the tags it follows, or its digest.
+The registry's tags are read when the watch is made or changed, the answer saying what they
+gave, then every 15 minutes: a tag followed that has no branch is given one, with the
+addresses and Google Chat webhooks the watch names, and the branch of a tag no longer followed,
+gone from the registry or no longer matching, is deleted with everything recorded against
+it.  A reading that fails changes no branch, and the watch says why: an image, a tag or a
+digest the registry does not hold, a login it refused, a registry that did not answer within a
+minute, which holds up the watches read after it no longer.  A reading made of a watch
+changed while it was under way is dropped, changing nothing, since the change reads the tags
+as the watch now says.  A branch disabled stays disabled; one
+deleted comes back at the next reading while the watch follows its tag.  An image's
+branches are listed under **images** among the kinds of branch, each marked **image**, and the
+menu of each opens its watch, to change or to stop.
+
+A branch is then a branch like another: checked on the default period, its packages matched
+by the advisory, article and exploitation watches, its threats triaged, its targets notified.
+A check asks the registry which digest the tag points to, by a `HEAD` that Docker Hub does not
+count against its limit on pulls, and pulls the image for the platform unless the one pulled
+before is still it: its configuration and its layers, each held to its digest, written as
+the tarball `docker save` makes, beside the checkouts in the working directory, one per
+branch.  The scanner reads it with `scan image --archive`, which finds the distribution's
+packages, Alpine's, Debian's, Red Hat's and others', and those of the languages' manifests
+and binaries.  No Docker daemon is needed.  The revision checked is the digest the tag points
+to, an index's for a multi-platform image, and its tag the tag.  An image whose blobs weigh
+more than 8 GiB, compressed, is not pulled, and the check fails saying so, as does one whose
+manifest gives a blob a negative size; so does an image in
+which the scanner finds no package it knows.  A finding's file is the image's own, as
+`/lib/apk/db/installed`.
+
+The images pulled take together at most `images.max_disk_gib` of disk, 20 GiB unless
+configured.  Before an image is pulled, room is made for it by deleting the images least
+recently checked, none that a check under way is pulling or scanning, and a pull under way
+holds the room for its whole image from its start, so the checks run side by side stay under
+the bound together.  An image heavier than the bound is not pulled, as one over 8 GiB is not;
+one that would fit but for the images the checks under way hold fails its check, and is
+pulled at the next.  The tags are read every quarter of an hour, and each reading also
+deletes what a pull stopped half way left and what a bound lowered since no longer holds.
+Under a bound of 0 no image is kept: each is deleted once scanned, and pulled again at every
+check.
+
+A registry is reached over HTTPS alone, and only at an address outside the server's own
+network and machine: whoever watches an image does not thereby have the server read what it
+alone reaches, such as a cloud's metadata service.  A connection to an address inside is
+refused whatever the name resolved to, the registry's own, its token service's or where it
+redirects, and the error says only that, whatever listens there.  The registry is reached
+through no proxy.  A registry of the server's own network is read once the configuration
+names it, `images.inside_registries`, as `localhost:5000` or `harbor.example.org`: it is
+then reached inside at that host and port, 443 unless one is given, and at no other, so a
+token service answering elsewhere inside is named too.  It is read anonymously, unless a login is kept for
+its host and given to the watch's project: an admin keeps one on the settings page's
+**registries** tab, a user and a password or a token, `docker.io` for Docker Hub, and ticks
+the projects whose images it reads, **Unassigned** for the watches in none.  The images of a
+project it is not given to are read anonymously, so that whoever may add branches to one
+project does not have another team's private image read with the login kept for that team;
+projects given one login share what it reads.  A login kept before logins were given to
+projects is given to none, and reads no image until an admin ticks its projects.  The registry is asked for a token with it before it
+is kept, and one it refuses is answered 422, saying what it said.  The secret is sealed under
+the server's secret key, as a repository's credentials are, and without one keeping a login is
+refused with 409; it is never answered, logged or recorded, and the tab shows its last four
+characters, when it is at least sixteen long.  A changed login left without a secret keeps the
+one kept.  A login kept, changed or removed is the one the next request is made with: the
+tokens the one before obtained are forgotten.  The login goes to the registry's token service, or to the registry itself where it
+asks for Basic authentication, and never to the host a layer is redirected to.
+
+`GET /v1/images` answers the watches in the projects the caller sees, each with `image`,
+`mode`, `pattern`, `platform`, `targets`, `branches`, and how the last reading went:
+`listed_at`, `list_error` and `list_note`.  `PUT /v1/images/<name>` takes `{"image", "mode",
+"pattern", "platform", "project", "notify", "google_chat"}` and answers 201 with the watch,
+in `image`, and `project`, when it made it, 200 when it changed it; 400 for anything refused,
+409 for a name a git repository or an SBOM subject holds.  A watch held is changed by those
+holding `branches` on its project, whichever project the request names; the targets changed
+are given to the branches added from then on.  `DELETE /v1/images/<name>` stops the watch,
+answering 204.  `GET /v1/settings/registries`, `PUT` and `DELETE
+/v1/settings/registries/<host>`, `{"username", "secret", "projects"}`, are an admin's: each
+login is answered with `projects`, the slugs of its projects, `unassigned` for what is in none,
+and a `PUT` takes them alike, 400 for a project the server does not hold, those kept staying
+when it leaves them out.  Every change is in
+the audit log, kind `images` or `registries`, with who made it and never a secret.
+
 ## Checks
 
 The server performs a vulnerability check of each branch on the configured period, or on
@@ -2118,8 +2386,9 @@ its targets notified, its checks answered as CycloneDX.  A check writes the SBOM
 uploaded, alone, under the name the scanner recognises its format by (`bom.cdx.json`,
 `bom.spdx.json`), and scans that; the scanner matches each package a purl names, the
 distributions' among them (`pkg:deb`, `pkg:apk`, `pkg:rpm`), and skips the rest.  The
-revision checked is the SHA-256 of the SBOM, and its tag the version the SBOM describes.  A
-subject checked before any upload fails, saying so.
+revision checked is the SHA-256 of the SBOM, and its tag the version the SBOM describes.  The
+period leaves a subject with nothing uploaded yet alone, as a machine that has not reported,
+and its first upload checks it; one asked for before any upload fails, saying so.
 
 The upload records the format, what the SBOM describes, how many packages it lists and how
 many of them a purl names, when, and by whom: the person signed in, or which token.  A
@@ -2137,6 +2406,116 @@ whichever one the request named, so this can differ from what was asked for.  Th
 token gets no field: it may upload to any project and reads nothing, so it is told neither a
 name nor null.  A name refused with 409 because it is a git repository landed nothing and
 carries none.  A failed read of the project leaves the field out and the status as it was.
+
+### Monitored machines
+
+A virtual machine or a server, which the server can neither clone nor pull, reports the
+packages installed on it.  The machines page, `/machines`, under *monitor* in the sidebar,
+lists the machines the reader sees: each with its project, the operating system it last
+reported, its source packages, when it reported and from which host, what its last check
+found, and the first characters of its token.  Whoever holds `sbom` on a project, or an admin,
+adds a machine from **add machine**, by a name and an environment, `production` unless another
+is given, each at most 100 letters, digits, `.`, `_` and `-`, starting with a letter or a
+digit.  It is a new branch of an SBOM subject, `<name>/<environment>`, of source `sbom`: it
+is checked on its period, matched by every watch and notified as any subject is, and its page
+is a branch's.  A name already monitored, whatever its source, is refused with 409, so that no
+one makes a machine of what another uploads, and so is a repository git clones.
+
+Adding a machine makes its token, `sbrm_` and 43 characters, kept as a hash with its first
+nine characters to tell it apart, and answers it once, in two commands for the machine to run:
+
+```sh
+printf 'header = "Authorization: Bearer %s"\n' 'sbrm_…' | curl -fsS -K - 'https://saarbar.example.org/v1/machines/web-01/production/script' | sh
+printf 'header = "Authorization: Bearer %s"\n' 'sbrm_…' | curl -fsS -K - 'https://saarbar.example.org/v1/machines/web-01/production/script' | sudo sh -s daily
+```
+
+The address is `public.url` when the server has a public listener, and otherwise the one the
+request reached, `https` only when it came over TLS or with `X-Forwarded-Proto: https`.  Over
+`http` to anything but a loopback address the commands are still given, with a `warning` in
+the answer, which the page shows above them: the token would cross the network in clear, and
+the daily job would send it so every day.  The token reaches `curl` as its configuration on
+its standard input, from the shell's own `printf`, so that no command line holds it, where any
+user of the machine reads it with `ps`.
+
+The first command reads the machine's script and runs it, as any user: the script runs its
+reporter once, which sends what `/etc/os-release` says and what dpkg, apk or rpm lists as
+installed, in plain text, and prints what the server answered, failing when it refused.  It
+needs nothing on the machine but `curl` and what a minimal install of a distribution checked
+has; an RPM machine also sends rpm's database, compressed with `gzip` where it is installed,
+in base64.  The
+script runs nothing before its last line is read, so that a download cut short runs nothing.
+The second, as root, installs the reporter instead, which holds nothing of the machine's own:
+
+- the reporter, `/usr/local/lib/saarbar/saarbar-<name>-<environment>`, mode 755;
+- `curl`'s configuration, the report's address and the token, in
+  `/etc/saarbar/saarbar-<name>-<environment>`, which root alone reads;
+- the job, in `/etc/cron.daily`, or `/etc/periodic/daily` on Alpine, which opens the
+  configuration as root on descriptor 3 and runs the reporter as `nobody` with `su`.
+
+It then runs the job once.  A machine with no user `nobody`, as some container images are, is
+refused the daily job, and told to report from its own scheduler.  The job never reads a
+script from the server again: what it runs
+is what was installed, and the token is the reporter's for the time it runs, never readable by
+the machine's other users.  Deleting the three files stops it.  A job an earlier build
+installed, which read the script every day and ran it as root, is replaced so the first time
+it runs.  The page shows both commands, waits for the machine's report and says what its
+check found.  **new command** on a machine's row makes another token and answers it the same
+way, and the one before stops at once, in a job installed with it too: the new daily command
+installs it again.  Removing a machine is deleting its branch, for whoever
+holds `branches`, which stops its token.  Making a machine and making it a new token are in
+the audit log, kind `machines`.
+
+`GET /v1/machines/<name>/<environment>/script` and `POST …/report` are let in by the
+machine's token alone, on either listener, compared by its hash: no other credential opens
+them, and an unknown machine and a wrong token are both answered 401, so that a caller learns
+nothing of which machines exist.  The script is served with `curl`'s configuration written in,
+the token with it, every value quoted for `curl` and then for the shell, under
+`Cache-Control: no-store`.  The report, at most 64 MiB, is read
+for:
+
+- the distribution, by `ID` and `VERSION_ID`: Debian, Ubuntu, Alpine, Wolfi, Chainguard,
+  Rocky Linux, AlmaLinux, Red Hat Enterprise Linux, CentOS or openSUSE Leap.  Any other, a
+  derivative such as Linux Mint included, and a release that names no version, as Debian
+  testing, is refused with 422 saying so, since the advisories are kept by distribution and
+  release.  SUSE Linux Enterprise is refused too: the scanner names its packages' ecosystem
+  in a form none of SUSE's advisories match.  CentOS is the one derivative checked: OSV keeps
+  no advisories of its own for it, and its packages are those of Red Hat Enterprise Linux of
+  the same major release, whose advisories it is matched against.  The SBOM says so in a
+  `saarbar:matched-as` property, and so does the answer the script prints;
+- its packages: dpkg's, a package removed with its configuration kept left out, apk's, or
+  rpm's, a key rpm imported left out;
+- for an RPM distribution, rpm's database, sent from where rpm keeps it,
+  `/var/lib/rpm/rpmdb.sqlite`, `Packages` or `Packages.db`, or the same in
+  `/usr/lib/sysimage/rpm`, any other path refused, at most 1 GiB once unpacked.  The scanner
+  matches no `pkg:rpm` package an SBOM names, but reads rpm's database in an image as it does
+  any distribution's: the server keeps the database, compressed, with the SBOM written from
+  the same report, and scans the machine from a one-layer image of it and of its os-release,
+  `ID=rhel` for CentOS.  An SBOM uploaded in the report's place since is scanned as any.  An
+  RPM machine whose report holds no database is refused with 422;
+- each source package once, at its source version, with the binary packages built from it,
+  since the distributions' advisories name the source: `libssl3` and `openssl` are
+  `pkg:deb/debian/openssl@3.0.11-1~deb12u2?distro=debian-12`.  Debian's release is its major
+  version, Alpine's its major and minor, Ubuntu's and openSUSE's as they are, the RPM
+  distributions' their major version, which is how the scanner reads them.  Wolfi and
+  Chainguard are rolling, and their purls name no release.  An rpm version's epoch is the
+  purl's `epoch` qualifier.
+
+The server writes that as a CycloneDX 1.6 SBOM describing the operating system, with the
+machine's host name, and the digest of rpm's database it was sent with, records it as the
+subject's SBOM, uploaded by `machine <hostname>`, and checks it, waiting as an upload does.  The SBOM holds no time, so a machine reporting the
+same packages writes the same SBOM, which its checks record as the same revision.  The answer
+is an upload's; asked with `Accept: text/plain`, as the script asks, it is what the script
+prints: how many packages of which system, what the check found by severity, and the
+machine's page.
+
+`GET /v1/machines` lists the machines the caller sees, with what each last reported, its
+token's first characters and its last check.  `POST /v1/machines` with `{"name",
+"environment", "project"}` makes one, the project chosen as for a new SBOM subject, and
+answers 201 with `made`, the machine, the token, `command`, `daily_command` and `script_url`,
+and `warning` when the commands would send the token over `http`, beside the project it
+landed in.  `POST /v1/machines/<name>/<environment>/token` makes it a
+new token, for whoever holds `sbom` on its project, and answers the same `made`; a subject
+that is no machine is answered 404.
 
 ### Reading an SBOM
 

@@ -14,15 +14,21 @@ import (
 	"github.com/canarytech-io/saarbar/internal/gitaccess"
 	"github.com/canarytech-io/saarbar/internal/github"
 	"github.com/canarytech-io/saarbar/internal/graph"
+	"github.com/canarytech-io/saarbar/internal/images"
 	"github.com/canarytech-io/saarbar/internal/logging"
 	"github.com/canarytech-io/saarbar/internal/metrics"
 	"github.com/canarytech-io/saarbar/internal/notify"
+	"github.com/canarytech-io/saarbar/internal/quality"
 	"github.com/canarytech-io/saarbar/internal/store"
+	"github.com/canarytech-io/saarbar/internal/webhooks"
 )
 
-// Trigger queues an immediate check of a branch.
+// Trigger queues an immediate check of a branch.  Follow queues one as a forge's delivery
+// asks for it, after the one under way when there is one, which it reports with
+// scheduler.ErrFollows.
 type Trigger interface {
 	Trigger(b store.Branch) (int64, error)
+	Follow(b store.Branch, trigger, commit, pullRequest string) (int64, error)
 }
 
 // Server holds what the handlers need.
@@ -35,8 +41,9 @@ type Server struct {
 	// MetricsToken is accepted by /metrics only, so a Prometheus server scraping it can
 	// read no finding.  The token above is accepted there too.
 	MetricsToken string
-	// WebhookHosts are the hosts a webhook target may point at; none, no webhook.
-	WebhookHosts []string
+	// Webhooks keeps the forges whose deliveries are read and where a webhook target may
+	// post, which the settings page changes; nil reads none and allows no webhook target.
+	Webhooks *webhooks.Keeper
 	// Channels are the chat services beside Google Chat a branch may post to: Slack, Teams,
 	// Discord, and Telegram when a bot is configured.
 	Channels []notify.Channel
@@ -77,6 +84,9 @@ type Server struct {
 	ExploitationPeriod time.Duration
 	// ArticleWatch describes the article watch and keeps its sources, nil where it does not run.
 	ArticleWatch *ArticleWatch
+	// Quality keeps the assessment of the sources and threats a while, rather than each
+	// page reading a year of articles again; nil, each assesses anew.
+	Quality *quality.Cache
 	// Retrospective keeps how inventories are matched against the articles already read, nil
 	// where they are not.
 	Retrospective RetrospectiveKeeper
@@ -108,6 +118,10 @@ type Server struct {
 	// Repositories reaches the repositories an admin adds by hand, on any git host, with
 	// their own keys or credentials; nil adds none.
 	Repositories *gitaccess.Keeper
+	// Images reads the tags of the images watched; nil watches none.  Logins keeps the
+	// logins registries are read with, which the settings page changes; nil keeps none.
+	Images *images.Watcher
+	Logins *images.Logins
 	// MCPTools are the tools `saarbar mcp` serves, which the API page lists; Skills holds the
 	// Claude Code skills it serves, a directory each.  Nil for none.
 	MCPTools []MCPTool
@@ -158,6 +172,7 @@ func (s *Server) routes() *router {
 	mux.HandleFunc("GET /v1/build", s.handleBuild)
 	mux.HandleFunc("POST /mcp", s.handleMCP)
 	mux.HandleFunc("POST /v1/checks", s.handleRequest)
+	mux.HandleFunc("POST /v1/webhooks/{forge}", s.handleForgeHook)
 	mux.HandleFunc("GET /v1/vulns", s.handleSummaries)
 	mux.HandleFunc("POST /v1/vulns/{repository}/{branch}/check", s.handleCheck)
 	mux.HandleFunc("POST /v1/vulns/{repository}/{branch}/disable", s.handleDisable)
@@ -184,15 +199,26 @@ func (s *Server) routes() *router {
 	mux.HandleFunc("PUT /v1/vulns/{repository}/{branch}/vex", s.handlePutVEX)
 	mux.HandleFunc("GET /v1/vulns/{repository}/{branch}/vex", s.handleGetVEX)
 	mux.HandleFunc("DELETE /v1/vulns/{repository}/{branch}/vex", s.handleDeleteVEX)
+	mux.HandleFunc("GET /v1/machines", s.handleMachines)
+	mux.HandleFunc("POST /v1/machines", s.handleAddMachine)
+	mux.HandleFunc("POST /v1/machines/{repository}/{branch}/token", s.handleMachineToken)
+	mux.HandleFunc("GET /v1/machines/{repository}/{branch}/script", s.handleMachineScript)
+	mux.HandleFunc("POST /v1/machines/{repository}/{branch}/report", s.handleMachineReport)
 	mux.HandleFunc("/v1/vulns/{rest...}", s.unrouted)
 	mux.HandleFunc("GET /v1/organization/repositories", s.handleOrgRepositories)
 	mux.HandleFunc("GET /v1/organization/repositories/{repository}/branches", s.handleOrgBranches)
 	mux.HandleFunc("POST /v1/branches", s.handleAddBranches)
+	mux.HandleFunc("GET /v1/images", s.handleImageWatches)
+	mux.HandleFunc("GET /v1/images/{name}", s.handleImageWatch)
+	mux.HandleFunc("PUT /v1/images/{name}", s.handlePutImageWatch)
+	mux.HandleFunc("DELETE /v1/images/{name}", s.handleDeleteImageWatch)
 	mux.HandleFunc("GET /v1/inventory", s.handleInventory)
 	mux.HandleFunc("GET /v1/advisories", s.handleAdvisories)
 	mux.HandleFunc("GET /v1/articles", s.handleArticles)
 	mux.HandleFunc("POST /v1/articles/{id}/read", s.handleReadArticle)
 	mux.HandleFunc("POST /v1/articles/reconcile", s.handleReconcile)
+	mux.HandleFunc("POST /v1/articles/reread", s.handleRereadArticles)
+	mux.HandleFunc("POST /v1/articles/cleanup", s.handleCleanUpArticles)
 	mux.HandleFunc("GET /v1/reports/weekly", s.handleWeeklyReport)
 	mux.HandleFunc("GET /v1/feed/articles", s.handleArticleFeed)
 	mux.HandleFunc("GET /v1/feed/atom", s.handleAtomFeed)
@@ -264,12 +290,23 @@ func (s *Server) routes() *router {
 	mux.HandleFunc("PUT /v1/settings/articles", s.handleSetArticleSettings)
 	mux.HandleFunc("GET /v1/settings/articles/retrospective", s.handleRetrospectiveSettings)
 	mux.HandleFunc("PUT /v1/settings/articles/retrospective", s.handleSetRetrospectiveSettings)
+	mux.HandleFunc("PUT /v1/settings/articles/cleanup", s.handleSetArticleCleanup)
 	mux.HandleFunc("POST /v1/settings/articles/sources", s.handleAddArticleSource)
+	mux.HandleFunc("GET /v1/settings/articles/catalog", s.handleArticleCatalog)
+	mux.HandleFunc("GET /v1/settings/articles/sources/export", s.handleExportArticleSources)
+	mux.HandleFunc("POST /v1/settings/articles/sources/import", s.handleImportArticleSources)
 	mux.HandleFunc("PATCH /v1/settings/articles/sources/{name}", s.handleChangeArticleSource)
 	mux.HandleFunc("DELETE /v1/settings/articles/sources/{name}", s.handleRemoveArticleSource)
 	mux.HandleFunc("POST /v1/settings/articles/engines", s.handleAddArticleEngine)
 	mux.HandleFunc("PATCH /v1/settings/articles/engines/{name}", s.handleChangeArticleEngine)
 	mux.HandleFunc("DELETE /v1/settings/articles/engines/{name}", s.handleRemoveArticleEngine)
+	mux.HandleFunc("GET /v1/settings/webhooks", s.handleWebhookSettings)
+	mux.HandleFunc("PUT /v1/settings/webhooks/incoming/{forge}", s.handleSetIncomingWebhook)
+	mux.HandleFunc("DELETE /v1/settings/webhooks/incoming/{forge}", s.handleRemoveIncomingWebhook)
+	mux.HandleFunc("PUT /v1/settings/webhooks/outgoing", s.handleSetOutgoingWebhooks)
+	mux.HandleFunc("GET /v1/settings/registries", s.handleRegistryLogins)
+	mux.HandleFunc("PUT /v1/settings/registries/{host}", s.handleSetRegistryLogin)
+	mux.HandleFunc("DELETE /v1/settings/registries/{host}", s.handleRemoveRegistryLogin)
 	mux.HandleFunc("GET /v1/settings/repositories", s.handleRepositories)
 	mux.HandleFunc("POST /v1/settings/repositories", s.handleAddRepository)
 	mux.HandleFunc("PATCH /v1/settings/repositories/{name}", s.handleChangeRepository)
@@ -323,7 +360,11 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 // permits on a loopback address.  People sign in on the public listener.
 func (s *Server) authenticate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/healthz" {
+		// A forge's delivery carries no token: its signature lets it in, which its handler
+		// checks.  A machine reporting carries its own token, which its handler checks
+		// against the machine its path names.  Both are let through as no one, whatever else
+		// is configured.
+		if r.URL.Path == "/healthz" || isHook(r) || isMachineCall(r) {
 			next.ServeHTTP(w, r)
 			return
 		}

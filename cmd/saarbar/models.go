@@ -25,6 +25,12 @@ func (s *subsystems) buildModels() error {
 	if s.repositories != nil {
 		s.repositories.Sealer = sealer
 	}
+	if s.webhooks != nil {
+		s.webhooks.Sealer = sealer
+	}
+	if s.logins != nil {
+		s.logins.Sealer = sealer
+	}
 	registry, settings, seeded, err := models.Open(s.db, cfg, sealer, s.log)
 	if err != nil {
 		return err

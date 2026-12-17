@@ -1,6 +1,6 @@
-# Checks, SBOMs and VEX
+# Checks, images, SBOMs and VEX
 
-What a check reads and reports, how a pipeline asks for one, how an image is monitored from its SBOM, how a finding is suppressed, and how Dependency-Track is read.
+What a check reads and reports, how a pipeline asks for one, how a forge's webhook does, how a container image is watched from its registry or monitored from its SBOM, how a machine reports its packages, how a finding is suppressed, and how Dependency-Track is read.
 
 ## Asking for a check
 
@@ -37,6 +37,47 @@ back to what asked for it.  It has to be a page of the repository being checked.
 The repository has to be one the server holds; the branch does not, and is created on
 demand.  A pull request from a fork proposes a branch the repository does not
 carry, which GitHub publishes as `refs/pull/<n>/head` — name that as the branch.
+
+## Checking on a push, by webhook
+
+Rather than a workflow, a forge can tell the server itself what was pushed: GitHub, GitLab,
+and Gitea or Forgejo.  A push to a branch the server monitors has it checked at once rather
+than at its next period, and a pull request, or a merge request, opened, reopened or given
+commits has its head checked, linked to it, as the script above would.
+
+1. On the settings page, under **webhooks**, name the hosts of the forge's repositories in
+   its **repositories on** field, then choose **read its webhooks**.  GitHub and GitLab act
+   for `github.com` and `gitlab.com` when the field is left empty; GitHub Enterprise, a
+   GitLab of your own, Gitea and Forgejo need theirs named, `gitea.example.org`.  The server
+   makes a secret and shows it once, with the address to give the forge,
+   `https://saarbar.example.org/v1/webhooks/github` (or `gitlab`, or `gitea`).
+2. In the forge, add a webhook to the repository, or to the whole organization or group:
+   - **GitHub**: *Settings*, *Webhooks*, *Add webhook*; the address as the payload URL, the
+     content type `application/json`, the secret, and the events *Pushes* and *Pull
+     requests*.
+   - **GitLab**: *Settings*, *Webhooks*; the address as the URL, the secret as the *secret
+     token*, and the triggers *Push events* and *Merge request events*.
+   - **Gitea** and **Forgejo**: *Settings*, *Webhooks*, *Add webhook*, *Gitea* or
+     *Forgejo*; the address, the content type `application/json`, the secret, and the
+     events *Push* and *Pull request*.
+3. The forge's test delivery, or its ping, answers 200.
+
+The address has to reach the server: on a server behind a reverse proxy, the public address.
+Each forge acts on pushes, pull requests or both, as the settings page ticks them; **new
+secret** makes another, which the forge must be given before its deliveries are let in
+again.
+
+A forge acts only for the repositories of the hosts named beside it, so that a secret given
+to one forge has no repository of another checked.  A Gitea turned on before forges had
+hosts acts for none until they are named, which the settings page and the server's log, as
+it starts, both say.
+
+A delivery the server has nothing to do with, a branch nobody added, a repository it does
+not hold or on another host, is answered 200 with `ignored` saying why, which the forge's
+list of recent deliveries shows: an organization's webhook delivers every repository's
+events.  A pull request from a fork is not checked, as the server never clones an address
+nobody entered.  A push while the branch is being checked has it checked again once that
+check ends, at the commit pushed last.
 
 ## Where a package is used
 
@@ -97,6 +138,71 @@ check's SBOM then carries; `scanner_licenses: false` in the configuration turns 
 server that may not reach deps.dev, and a check made while deps.dev is out of reach succeeds
 without them.
 
+### Watching a container image
+
+A container image is pulled from its registry and scanned, with no Docker daemon: **watch
+image** on the dashboard, or the same button on a project's row, for whoever may add branches
+there.  Name the image without a tag, `nginx`, `ghcr.io/team/api` or
+`registry.example.org:5000/team/api`, the name the dashboard shows it under, and which tags
+to follow:
+
+| Tags followed | Follows | Example |
+|---|---|---|
+| every tag | each tag the registry lists, the 50 highest versions | a small image tagged by release |
+| matching | the tags a regular expression matches, the 50 highest | `^1\.27\.`, `-alpine$` |
+| one tag | one tag, wherever it is moved | `stable`, `latest` |
+| one digest | one image, which never changes | `sha256:51b6…` |
+
+Each tag followed is a branch, marked **image** and listed under **images**: checked on the
+default period, matched by every watch, notified like a branch.  The registry's tags are read
+when the watch is saved and every quarter of an hour: a tag pushed that the watch follows
+becomes a branch, and one deleted, or no longer matching, goes with its history.  A reading
+that fails, a registry that refuses, does not answer within a minute or lists no tags at all,
+changes no branch, and the watch says why.  A check asks
+which image the tag points to, and pulls it again only when it moved; its revision is the
+image's digest.  A multi-platform image is read for `linux/amd64` unless the watch names
+another platform, as `linux/arm64`.  The branch's menu opens the watch, to change or to stop.
+
+```sh
+curl -sf -X PUT -H "Authorization: Bearer $SAARBAR_PERSONAL_TOKEN" -H "Content-Type: application/json" \
+  -d '{"image": "ghcr.io/team/api", "mode": "pattern", "pattern": "^2\\.", "project": "shop"}' \
+  https://saarbar.example.org/v1/images/api
+```
+
+The registry is reached directly, through no proxy, and only at a public address unless
+whoever runs the server names it in `config.yaml`: a registry on the server's own network or
+machine, `localhost:5000`, a compose service or a Harbor at `10.0.0.5`, is refused otherwise,
+by its name as by its address.
+
+```yaml
+images:
+  inside_registries:
+    - localhost:5000
+    - harbor.example.org        # port 443
+    - harbor.example.org:8443   # its token service, where it answers on another port
+```
+
+Each is reached at that host and port alone, so the rest of the network stays out of reach,
+and over HTTPS: a registry serving plain HTTP is not read.
+
+A private registry needs a login, which an admin keeps on the settings page's **registries**
+tab: the registry's host, `docker.io` for Docker Hub, a user, a password or a token that
+may only read, and the projects whose images it reads.  The images of any other project are
+read anonymously, so that someone who may watch images in one project cannot have another
+team's private image read with that team's login.  The registry has to take it before it is kept, sealed under the server's
+secret key, and used from the next request on, as is a login changed or removed.  A login for Docker Hub also raises its limit on pulls, which an anonymous server
+shares with everything else behind its address.
+
+The images pulled are kept beside the checkouts, so that one whose tag did not move is not
+pulled again, up to 20 GiB together.  The images least recently checked are deleted to make
+room for another, never one a check is reading.  An image that cannot fit fails its check,
+saying so.  Watching many large tags calls for more:
+
+```yaml
+images:
+  max_disk_gib: 100   # 0 keeps no image once scanned, and pulls it again at every check
+```
+
 ### Monitoring an SBOM
 
 What the server cannot clone, a container image or a vendor's appliance, is monitored from
@@ -135,6 +241,50 @@ packages added, removed and upgraded, and the vulnerabilities that came and went
 dashboard shows it above the findings, an upload's answer carries it as `changes`, and
 `GET /v1/vulns/<subject>/<version>/checks/latest/changes` answers it, `?since=<check id>` to
 compare with another check.  It works the same for a branch, between commits.
+
+### Monitoring a machine
+
+A virtual machine or a server reports the packages installed on it.  On **machines**, under
+*monitor* in the sidebar, **add machine** asks for its name, its environment, `production`
+unless you give another, and its project, and answers two commands holding the machine's
+token, shown this once:
+
+```sh
+printf 'header = "Authorization: Bearer %s"\n' 'sbrm_…' | curl -fsS -K - 'https://saarbar.example.org/v1/machines/web-01/production/script' | sh
+printf 'header = "Authorization: Bearer %s"\n' 'sbrm_…' | curl -fsS -K - 'https://saarbar.example.org/v1/machines/web-01/production/script' | sudo sh -s daily
+```
+
+Run the first on the machine, as any user: it sends `/etc/os-release` and the packages dpkg
+or apk lists, and prints what the check found, with the machine's page.  The dialog that
+showed the command says so too once the machine has reported.  The token goes to `curl` on its
+standard input, so that the machine's other users do not see it in `ps`.
+
+The second, as root, installs the reporter in `/usr/local/lib/saarbar/saarbar-web-01-production`,
+the address and token in `/etc/saarbar/saarbar-web-01-production`, which root alone reads, and
+the job `/etc/cron.daily/saarbar-web-01-production` (`/etc/periodic/daily` on Alpine), which
+runs the reporter as `nobody` every day.  The job runs what was installed and never reads a
+script from the server again.  The server checks the machine on its period between reports,
+so a new advisory against what is installed is found without one, and the daily report keeps
+up with upgrades.  Delete the three files to stop it.  The script needs nothing but `curl`;
+read it first by running the command without its last `| sh`.
+
+The commands name the server by `public.url` when it has one.  Otherwise they name it as your
+browser reached it, and when that is `http` to another machine than the server's own, the
+dialog warns you above them: the token would cross the network in clear, every day for the
+daily job.  Set `public.url`, or have your reverse proxy send `X-Forwarded-Proto: https`.
+
+Debian, Ubuntu, Alpine, Wolfi and Chainguard are checked by source package and release,
+which is how their advisories are kept.  Rocky Linux, AlmaLinux, Red Hat Enterprise Linux and
+openSUSE Leap are checked from rpm's database, which the script sends with the packages, since
+the scanner matches RPM packages only there.  CentOS has no advisories of its own: it is
+checked against Red Hat Enterprise Linux's of the same major release, and the script's answer
+says so.  Another distribution, SUSE Linux Enterprise, a derivative such as Linux Mint, or
+Debian testing, is refused with the reason, and the command fails.  A machine with no user
+`nobody`, as some container images are, gets no daily job: report from its own scheduler.  The machine is
+then a subject like an uploaded SBOM: its page shows the SBOM written from its report, what
+changed since the one before, and takes a VEX.  **new command** on its row makes a new token,
+which stops the old one at once, a daily job's included: run the new daily command to install
+it again.  **remove** deletes it with its checks.
 
 ## Suppressed vulnerabilities
 

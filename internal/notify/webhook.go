@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/canarytech-io/saarbar/internal/fetch"
 	"github.com/canarytech-io/saarbar/internal/store"
 )
 
@@ -74,13 +75,22 @@ type Webhook struct {
 	// Secret, when set, signs each body: X-Saarbar-Signature is sha256= and the hex
 	// HMAC-SHA256 of the body under it, which the receiver checks.
 	Secret string
-	client *http.Client
+	// Current, when set, reads the hosts and the secret as they are now, in place of the
+	// two above: the settings page changes them while the server runs.  Outward reports
+	// that the page set them, which holds the posting to addresses outside this network.
+	Current func() (hosts []string, secret string, outward bool, err error)
+	client  *http.Client
+	// outward posts where the page's hosts lead: a host's name may resolve to an address
+	// inside, which only config.yaml may send the server to.
+	outward *http.Client
 }
 
-// NewWebhook returns the transport.  Its client not following redirects keeps a webhook from
-// having the server post where the configuration does not allow.
+// NewWebhook returns the transport.  Its clients not following redirects keeps a webhook
+// from having the server post where the configuration does not allow.
 func NewWebhook(hosts []string, secret string) *Webhook {
-	return &Webhook{Hosts: hosts, Secret: secret, client: postingClient()}
+	outward := postingClient()
+	outward.Transport = fetch.Outward()
+	return &Webhook{Hosts: hosts, Secret: secret, client: postingClient(), outward: outward}
 }
 
 // payload is what a webhook receives.
@@ -93,7 +103,18 @@ type payload struct {
 
 // Send posts the message to the webhook, validated again before the request.
 func (w *Webhook) Send(ctx context.Context, to string, m Message) error {
-	endpoint, err := ParseWebhook(to, w.Hosts)
+	hosts, secret, client := w.Hosts, w.Secret, w.client
+	if w.Current != nil {
+		var outward bool
+		var err error
+		if hosts, secret, outward, err = w.Current(); err != nil {
+			return err
+		}
+		if outward {
+			client = w.outward
+		}
+	}
+	endpoint, err := ParseWebhook(to, hosts)
 	if err != nil {
 		return err
 	}
@@ -103,10 +124,10 @@ func (w *Webhook) Send(ctx context.Context, to string, m Message) error {
 		return err
 	}
 	header := http.Header{"X-Saarbar-Event": {m.Event.Kind}}
-	if w.Secret != "" {
-		header["X-Saarbar-Signature"] = []string{Sign(w.Secret, body)}
+	if secret != "" {
+		header["X-Saarbar-Signature"] = []string{Sign(secret, body)}
 	}
-	res, err := post(ctx, w.client, endpoint, label, body, header)
+	res, err := post(ctx, client, endpoint, label, body, header)
 	if err != nil {
 		return err
 	}

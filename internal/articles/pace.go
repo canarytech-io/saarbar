@@ -2,6 +2,8 @@ package articles
 
 import (
 	"context"
+	"errors"
+	"net"
 	"time"
 )
 
@@ -25,6 +27,10 @@ const (
 	// maxRefusals is how many refusals a cycle takes before it asks the model nothing more:
 	// the articles left wait, pending and untried, for the next.
 	maxRefusals = 5
+	// upWindow is how recently the model must have answered a reading for its failure to
+	// answer another to be counted against that article: the server was up, and what it
+	// could not answer, in time say, was the article.
+	upWindow = 15 * time.Minute
 )
 
 // pace holds a request to the model back until the gap since the last one has passed, so
@@ -77,14 +83,17 @@ func (w *Watcher) turn() chan struct{} {
 	return w.turns
 }
 
-// sent records a request to the model, and whether the server refused it for now, which
-// lengthens the wait before the next.  A reading that ends after a later one began leaves
-// the later one the last.
-func (w *Watcher) sent(at time.Time, refused bool) {
+// sent records a request to the model, whether the server refused it for now, which
+// lengthens the wait before the next, and whether the model answered it.  A reading that
+// ends after a later one began leaves the later one the last.
+func (w *Watcher) sent(at time.Time, refused, answered bool) {
 	w.paceMu.Lock()
 	defer w.paceMu.Unlock()
 	if at.After(w.asked) {
 		w.asked = at
+	}
+	if answered {
+		w.answered = time.Now()
 	}
 	switch {
 	case !refused:
@@ -94,6 +103,26 @@ func (w *Watcher) sent(at time.Time, refused bool) {
 	default:
 		w.backoff = min(2*w.backoff, maxBackoff)
 	}
+}
+
+// answering reports whether the model answered a reading within upWindow of one sent at the
+// time given: the server is up.
+func (w *Watcher) answering(at time.Time) bool {
+	w.paceMu.Lock()
+	defer w.paceMu.Unlock()
+	return !w.answered.IsZero() && w.answered.After(at.Add(-upWindow))
+}
+
+// timedOut reports whether a request was taken and not answered in time: its deadline
+// passed after the connection was made.  A connection that could not be made in time is a
+// server not reached, which is down.
+func timedOut(err error) bool {
+	var op *net.OpError
+	if errors.As(err, &op) && op.Op == "dial" {
+		return false
+	}
+	var timeout interface{ Timeout() bool }
+	return errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &timeout) && timeout.Timeout())
 }
 
 // sleep waits for d, or until the context ends.

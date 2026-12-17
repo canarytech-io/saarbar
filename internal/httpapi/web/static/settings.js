@@ -11,6 +11,11 @@
     return call(method, path, body).then(done, (err) => { back(); fail(err); });
   };
 
+  // The page's parts are tabs, the one shown kept in the address, so that a change, which
+  // loads the page again, comes back to it.
+  const tabList = document.querySelector(".settings-tabs");
+  if (tabList) tabs(tabList, {fallback: tabList.querySelector('[role="tab"]').dataset.tab});
+
   // What a provider serves, read once per page: it fills the model menus and answers Test.
   const served = new Map();
   function catalog(id) {
@@ -234,6 +239,21 @@
       prefilter: watch.elements.prefilter.checked, budget_articles: n("budget_articles"), budget_tokens: n("budget_tokens"),
       rate_per_minute: n("rate_per_minute")});
   });
+  // How the articles are cleaned up, and cleaning them up now, which takes articles away.
+  const cleanup = field("article-cleanup");
+  cleanup?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const n = (input) => Number(cleanup.elements[input].value || 0);
+    send(cleanup.querySelector("button[type=submit]"), "PUT", "/v1/settings/articles/cleanup",
+      {keep_days: n("keep_days"), keep_articles: n("keep_articles"), keep_mb: n("keep_mb")});
+  });
+  const cleanNow = field("clean-up-now");
+  cleanNow?.addEventListener("click", async () => {
+    if (await confirmAction({title: "Clean the articles up now?", action: "Clean up",
+      detail: "The articles past the saved bounds are taken away for good."})) {
+      send(cleanNow, "POST", "/v1/articles/cleanup");
+    }
+  });
   // Matching new inventories against the articles already read, and reconciling them now.
   const retrospective = field("retrospective");
   retrospective?.addEventListener("submit", (e) => {
@@ -250,13 +270,30 @@
     const button = adding.querySelector("button");
     button.disabled = true;
     button.textContent = "reading the feed…";
-    call("POST", "/v1/settings/articles/sources", {name: adding.elements.name.value.trim(), url: adding.elements.url.value.trim()})
+    call("POST", "/v1/settings/articles/sources", {name: adding.elements.name.value.trim(), url: adding.elements.url.value.trim(),
+      template: adding.elements.template.value})
       .then(done, (err) => {
         button.disabled = false;
         button.textContent = "add a source";
         fail(err);
       });
   });
+  // What reads a source changes as soon as it is chosen; the page then moves the source to
+  // its group.
+  for (const menu of document.querySelectorAll("select.source-template")) {
+    const row = menu.closest("tr");
+    const kept = menu.value;
+    menu.addEventListener("change", () => {
+      menu.disabled = true;
+      call("PATCH", `/v1/settings/articles/sources/${encodeURIComponent(row.dataset.name)}`, {template: menu.value})
+        .then(done, (err) => {
+          menu.value = kept;
+          menu.disabled = false;
+          fail(err);
+        });
+    });
+  }
+  sourceImports();
   for (const row of document.querySelectorAll("tr.article-source")) {
     const path = `/v1/settings/articles/sources/${encodeURIComponent(row.dataset.name)}`;
     const pause = row.querySelector(".pause-source");
@@ -578,4 +615,170 @@
       });
     }
   }
+
+  // The sources taken from elsewhere: the catalog the binary carries, which the dialog lists
+  // apart by what reads them, and a file another server exported.  Either way the server
+  // says what it added and what it left out, and why.
+  function sourceImports() {
+    const dialog = document.getElementById("source-catalog");
+    if (!dialog) return;
+    const [templated, modelled, empty, error, all, cancel, add] = ["catalog-templated", "catalog-modelled",
+      "catalog-empty", "catalog-error", "catalog-all", "catalog-cancel", "catalog-add"].map((id) => document.getElementById(id));
+    let offered = [];
+    const said = (got) => {
+      const lines = [`${got.added.length} source${got.added.length === 1 ? "" : "s"} added.`];
+      for (const s of got.skipped) lines.push(`${s.name} left out: ${s.why}.`);
+      return lines.join("  ");
+    };
+    const take = (file, button) => {
+      const back = busy(button);
+      return call("POST", "/v1/settings/articles/sources/import", file)
+        .then((got) => {
+          if (got.skipped.length === 0) return done();
+          back();
+          notice(said(got));
+          document.getElementById("notice").addEventListener("close", done, {once: true});
+        }, (err) => { back(); throw err; });
+    };
+    document.getElementById("open-catalog").addEventListener("click", () => {
+      error.hidden = true;
+      call("GET", "/v1/settings/articles/catalog").then((catalog) => {
+        offered = catalog.sources.filter((s) => !s.kept);
+        const item = (s) => make("li", {}, make("label", {title: s.url},
+          make("input", {type: "checkbox", value: s.name}),
+          make("span", {}, make("b", {text: s.name}), " ", make("span", {class: "muted", text: s.template ? `template: ${s.template}` : s.url}))));
+        templated.replaceChildren(...offered.filter((s) => s.template).map(item));
+        modelled.replaceChildren(...offered.filter((s) => !s.template).map(item));
+        empty.hidden = offered.length > 0;
+        add.disabled = all.disabled = offered.length === 0;
+        dialog.showModal();
+      }, fail);
+    });
+    all.addEventListener("click", () => {
+      for (const box of dialog.querySelectorAll(".catalog-list input")) box.checked = true;
+    });
+    cancel.addEventListener("click", () => dialog.close());
+    add.addEventListener("click", () => {
+      const chosen = new Set([...dialog.querySelectorAll(".catalog-list input:checked")].map((b) => b.value));
+      const sources = offered.filter((s) => chosen.has(s.name)).map(({name, url, template}) => ({name, url, template}));
+      if (sources.length === 0) {
+        error.textContent = "Choose a source first.";
+        error.hidden = false;
+        return;
+      }
+      take({saarbar_sources: 1, sources}, add).then(() => dialog.close(), (err) => {
+        error.textContent = err.message;
+        error.hidden = false;
+      });
+    });
+    // A file is read here and sent as it is: the server checks every source in it.
+    const file = document.getElementById("import-sources-file");
+    const opener = document.getElementById("import-sources");
+    opener.addEventListener("click", () => file.click());
+    file.addEventListener("change", async () => {
+      const chosen = file.files[0];
+      file.value = "";
+      if (!chosen) return;
+      let parsed;
+      try {
+        parsed = JSON.parse(await chosen.text());
+      } catch {
+        fail(new Error(`${chosen.name} is not JSON: an export of saarbar's sources is.`));
+        return;
+      }
+      if (!Array.isArray(parsed.sources)) {
+        fail(new Error(`${chosen.name} is no export of saarbar's sources.`));
+        return;
+      }
+      take(parsed, opener).catch(fail);
+    });
+  }
+
+  // The webhooks.  A secret the server makes is answered once, and shown in a dialog until
+  // it is taken; the page is then loaded again.
+  const secretDialog = document.getElementById("webhook-secret");
+  const answered = (address) => (answer) => {
+    if (!answer.secret) { done(); return; }
+    const where = document.getElementById("webhook-secret-address");
+    where.hidden = !address;
+    where.querySelector("input").value = address || "";
+    document.getElementById("webhook-secret-value").value = answer.secret;
+    secretDialog.addEventListener("close", done, {once: true});
+    secretDialog.showModal();
+    document.getElementById("webhook-secret-value").select();
+  };
+  document.getElementById("webhook-secret-done")?.addEventListener("click", () => secretDialog.close());
+  const change = (button, method, path, body, address) => {
+    const back = busy(button);
+    return call(method, path, body).then(answered(address), (err) => { back(); fail(err); });
+  };
+
+  for (const row of document.querySelectorAll("tr.incoming-webhook")) {
+    const path = `/v1/settings/webhooks/incoming/${encodeURIComponent(row.dataset.forge)}`;
+    const events = () => [...row.querySelectorAll("input[type=checkbox]:checked")].map((c) => c.name);
+    const save = (button, newSecret) => {
+      if (events().length === 0) {
+        fail(new Error("Tick pushes, pull requests or both: to act on neither, remove the webhook."));
+        return;
+      }
+      const hosts = row.querySelector("input[name=hosts]").value.split(/[\s,]+/).filter(Boolean);
+      change(button, "PUT", path, {events: events(), hosts, new_secret: newSecret}, row.dataset.address);
+    };
+    row.querySelector(".save-incoming")?.addEventListener("click", (e) => save(e.currentTarget, false));
+    row.querySelector(".new-incoming-secret")?.addEventListener("click", async (e) => {
+      const button = e.currentTarget;
+      if (await confirmAction({title: "Make a new secret?",
+        detail: "The forge's deliveries are refused until it is given the new one.", action: "Make it"})) {
+        save(button, true);
+      }
+    });
+    row.querySelector(".remove-incoming")?.addEventListener("click", async (e) => {
+      const button = e.currentTarget;
+      if (await confirmAction({title: ["Stop reading the webhooks of ", {name: row.querySelector("b").textContent}, "?"],
+        detail: "Its deliveries are refused from now on.", action: "Remove"})) {
+        send(button, "DELETE", path);
+      }
+    });
+  }
+
+  // The registries' logins.  The secret is sent once and never comes back: changing a login
+  // with the field left empty keeps the one kept, checked again with the user given.  The
+  // projects ticked are those whose images the login reads, and are always sent, so that
+  // one unticked is taken from it.
+  const login = document.getElementById("registry-login");
+  const projectBoxes = () => [...(login?.querySelectorAll("input[name=projects]") ?? [])];
+  login?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const host = login.elements.host.value.trim();
+    const body = {username: login.elements.username.value.trim(),
+      projects: projectBoxes().filter((c) => c.checked).map((c) => c.value)};
+    if (login.elements.secret.value) body.secret = login.elements.secret.value;
+    send(login.querySelector("button[type=submit]"), "PUT", `/v1/settings/registries/${encodeURIComponent(host)}`, body);
+  });
+  for (const row of document.querySelectorAll("tr.registry-login")) {
+    row.querySelector(".change-login").addEventListener("click", () => {
+      const given = (row.dataset.projects || "").split(" ");
+      for (const box of projectBoxes()) box.checked = given.includes(box.value);
+      login.elements.host.value = row.dataset.host;
+      login.elements.username.value = row.dataset.username;
+      login.elements.secret.value = "";
+      login.elements.secret.placeholder = "left empty, the one kept stays";
+      login.elements.username.focus();
+    });
+    row.querySelector(".remove-login").addEventListener("click", async (e) => {
+      const button = e.currentTarget;
+      if (await confirmAction({title: ["Remove the login for ", {name: row.dataset.host}, "?"],
+        detail: "Its images are read anonymously from now on: a private one's checks fail.", action: "Remove"})) {
+        send(button, "DELETE", `/v1/settings/registries/${encodeURIComponent(row.dataset.host)}`);
+      }
+    });
+  }
+
+  const outgoing = document.getElementById("outgoing-webhooks");
+  outgoing?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const hosts = outgoing.elements.hosts.value.split(/[\s,]+/).filter(Boolean);
+    change(outgoing.querySelector("button[type=submit]"), "PUT", "/v1/settings/webhooks/outgoing",
+      {hosts, secret: outgoing.elements.secret.value}, "");
+  });
 })();

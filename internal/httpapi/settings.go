@@ -10,6 +10,7 @@ import (
 
 	"github.com/canarytech-io/saarbar/internal/models"
 	"github.com/canarytech-io/saarbar/internal/store"
+	"github.com/canarytech-io/saarbar/internal/webhooks"
 )
 
 // ModelSettings keeps the model providers and the model each task uses, which the settings
@@ -248,7 +249,8 @@ func (s *Server) handleSettingsDashboard(w http.ResponseWriter, r *http.Request)
 	if !s.adminOnly(w, r) {
 		return
 	}
-	view := settingsView{pageHead: s.pageHead()}
+	view := settingsView{pageHead: s.pageHead(), Origin: origin(r), SetsOutgoing: callerOf(r).owner,
+		Connect: s.connectView(r), Tools: s.MCPTools}
 	articles, err := s.articleSettings()
 	if err != nil {
 		s.fail(w, http.StatusInternalServerError, err)
@@ -258,6 +260,20 @@ func (s *Server) handleSettingsDashboard(w http.ResponseWriter, r *http.Request)
 	if view.Repositories, err = s.repositorySettings(); err != nil {
 		s.fail(w, http.StatusInternalServerError, err)
 		return
+	}
+	if s.Logins != nil {
+		if view.Registries, err = s.registrySettings(); err != nil {
+			s.fail(w, http.StatusInternalServerError, err)
+			return
+		}
+	}
+	if s.Webhooks != nil {
+		overview, err := s.Webhooks.Overview()
+		if err != nil {
+			s.fail(w, http.StatusInternalServerError, err)
+			return
+		}
+		view.Webhooks = &overview
 	}
 	if s.Models == nil {
 		view.Warning = "This server keeps no model settings."
@@ -326,6 +342,41 @@ type settingsView struct {
 	// Repositories is the section of the repositories added by hand, nil where the server
 	// adds none.
 	Repositories *repositorySettingsView
+	// Registries is the section of the registries' logins, nil where the server keeps none.
+	Registries *registrySettingsView
+	// Webhooks is the section of the webhooks, nil where the server keeps none; Origin is
+	// the address a forge delivers to, before the path.
+	Webhooks *webhooks.Overview
+	Origin   string
+	// SetsOutgoing is whether the reader may change where the webhook targets post: an
+	// owner alone may.
+	SetsOutgoing bool
+	// Connect is the MCP tab's tokens and commands, and Tools what an agent connected may
+	// call, none where the server was started without the list.
+	Connect connectView
+	Tools   []MCPTool
+}
+
+// registrySettingsView is the settings page's section of the logins registries are read
+// with.  Encryption says whether the server has a secret key, without which it keeps none;
+// Projects are those a login may be given to, what is in none last.
+type registrySettingsView struct {
+	Encryption bool
+	Logins     []registryLogin
+	Projects   []store.Project
+}
+
+func (s *Server) registrySettings() (*registrySettingsView, error) {
+	logins, err := s.registryLogins()
+	if err != nil {
+		return nil, err
+	}
+	projects, err := s.Store.Projects()
+	if err != nil {
+		return nil, err
+	}
+	projects = append(projects, store.Project{ID: store.Unassigned, Slug: unassignedSlug, Name: "Unassigned"})
+	return &registrySettingsView{Encryption: s.Logins.Sealer != nil, Logins: logins, Projects: projects}, nil
 }
 
 type providerView struct {

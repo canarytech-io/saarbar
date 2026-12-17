@@ -243,7 +243,7 @@ func TestArticleWatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !c.Articles.Prefiltered() || c.Articles.Period != 30*time.Minute ||
+	if c.Articles.Prefiltered() || c.Articles.Period != 30*time.Minute ||
 		c.Articles.Extractor.Model != "gpt-oss:20b" || c.Articles.Extractor.URL != "http://localhost:11434" ||
 		c.Articles.Extractor.Context != DefaultContext {
 		t.Errorf("articles = %+v", c.Articles)
@@ -273,8 +273,8 @@ func TestArticleWatch(t *testing.T) {
 			t.Errorf("accepted:\n%s", bad)
 		}
 	}
-	c, _ = Load(write(t, minimal+"articles:\n  sources: [{name: a, url: \"https://a.example\"}]\n  extractor: {kind: claude}\n  prefilter: false\n"))
-	if c.Articles.Prefiltered() || c.Articles.Extractor.Model != "claude-opus-5-5" {
+	c, _ = Load(write(t, minimal+"articles:\n  sources: [{name: a, url: \"https://a.example\"}]\n  extractor: {kind: claude}\n  prefilter: true\n"))
+	if !c.Articles.Prefiltered() || c.Articles.Extractor.Model != "claude-opus-5-5" {
 		t.Errorf("articles = %+v", c.Articles)
 	}
 	c, err = Load(write(t, minimal+"articles:\n  sources: [{name: a, url: \"https://a.example\"}]\n  extractor: {kind: openai, model: local-model}\n"))
@@ -593,5 +593,39 @@ func TestARepositorysVEXIsUntrustedUnlessSaid(t *testing.T) {
 		if got := c.VEX.RepositoryUntrusted(); got != want {
 			t.Errorf("%q: untrusted = %v, want %v", body, got, want)
 		}
+	}
+}
+
+func TestInsideRegistries(t *testing.T) {
+	c, err := Load(write(t, minimal+"images:\n  inside_registries: [\" HTTPS://Harbor.Example.org/ \", \"localhost:5000\"]\n"))
+	if err != nil || strings.Join(c.Images.InsideRegistries, ",") != "harbor.example.org,localhost:5000" {
+		t.Fatalf("images = %+v, %v", c.Images, err)
+	}
+	if c, err := Load(write(t, minimal)); err != nil || c.Images.InsideRegistries != nil {
+		t.Errorf("images by default = %+v, %v", c.Images, err)
+	}
+	for _, bad := range []string{"", "harbor.example.org/team", "a registry"} {
+		if _, err := Load(write(t, minimal+"images:\n  inside_registries: [\""+bad+"\"]\n")); err == nil {
+			t.Errorf("accepted registry %q", bad)
+		}
+	}
+}
+
+func TestImagesMaxDisk(t *testing.T) {
+	c, err := Load(write(t, minimal))
+	if err != nil || c.Images.MaxDisk() != 20<<30 {
+		t.Errorf("by default = %v, %v", c.Images.MaxDisk(), err)
+	}
+	c, err = Load(write(t, minimal+"images:\n  max_disk_gib: 5\n"))
+	if err != nil || c.Images.MaxDisk() != 5<<30 {
+		t.Errorf("5 GiB = %v, %v", c.Images.MaxDisk(), err)
+	}
+	// Zero is kept, and keeps no image once scanned, rather than falling back to the default.
+	c, err = Load(write(t, minimal+"images:\n  max_disk_gib: 0\n"))
+	if err != nil || c.Images.MaxDisk() != 0 {
+		t.Errorf("zero = %v, %v", c.Images.MaxDisk(), err)
+	}
+	if _, err := Load(write(t, minimal+"images:\n  max_disk_gib: -1\n")); err == nil || !strings.Contains(err.Error(), "max_disk_gib") {
+		t.Errorf("a negative bound: %v", err)
 	}
 }

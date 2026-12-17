@@ -800,6 +800,39 @@ form.new-project strong { margin-right: .5rem; }
   .manual-repositories tr + tr { border-top: 1px solid var(--line); }
   .manual-repositories tr { padding: .4rem 0; }
 }
+/* A forge's webhook to a row, its address wrapping anywhere; on a phone a block of its own,
+   as a repository is. */
+.grid.incoming-webhooks tbody td:nth-child(n) { white-space: normal; vertical-align: top; overflow-wrap: anywhere; }
+.grid.incoming-webhooks tbody td.action { white-space: nowrap; }
+.incoming-webhooks td.mono { font-size: var(--text-sm); min-width: 9rem; }
+.incoming-webhooks .check { display: block; white-space: nowrap; }
+@media (max-width: 700px) {
+  .incoming-webhooks thead { display: none; }
+  .incoming-webhooks, .incoming-webhooks tbody, .incoming-webhooks tr, .incoming-webhooks td { display: block; width: auto; }
+  .grid.incoming-webhooks tbody td:nth-child(n) { border: 0; padding: .2rem .75rem; background: none; }
+  .grid.incoming-webhooks tbody td.action { white-space: normal; padding-bottom: .5rem; }
+  .incoming-webhooks tr + tr { border-top: 1px solid var(--line); }
+  .incoming-webhooks tr { padding: .4rem 0; }
+}
+/* A machine to a row, its last report under its time; on a phone a block of its own, as a
+   repository added by hand is.  The command a machine reports with wraps rather than
+   scrolls, so that it is read whole before it is run. */
+.grid.machines tbody td { vertical-align: top; }
+.grid.machines tbody td.action { white-space: nowrap; }
+/* Its two buttons stand one over the other, as wide as each other, so that the row keeps to
+   the page's width; on a phone they stand side by side. */
+.machines .row-actions { display: grid; gap: .35rem; }
+.machine-command pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.machine-command p { font-size: var(--text-md); }
+@media (max-width: 700px) {
+  .machines thead { display: none; }
+  .machines, .machines tbody, .machines tr, .machines td { display: block; width: auto; }
+  .grid.machines tbody td:nth-child(n) { border: 0; padding: .2rem .75rem; background: none; }
+  .grid.machines tbody td.action { white-space: normal; padding-bottom: .5rem; }
+  .machines .row-actions { grid-auto-flow: column; justify-content: start; }
+  .machines tr + tr { border-top: 1px solid var(--line); }
+  .machines tr { padding: .4rem 0; }
+}
 /* The public key is read and copied, never typed: in the fixed-width face, and not resized. */
 #repository-setter textarea { font: var(--text-sm)/1.4 var(--mono); resize: none; overflow-wrap: anywhere; }
 #repository-setter .key-actions { display: flex; flex-wrap: wrap; gap: .4rem; margin: 0 0 1rem; }
@@ -838,7 +871,17 @@ form.new-project strong { margin-right: .5rem; }
   .article-sources tr + tr { border-top: 1px solid var(--line); }
   .article-sources tr { padding: .4rem 0; }
 }
+/* What reads a source is chosen in its row, as small as the address beside it. */
+.article-sources .source-template { font-size: var(--text-sm); max-width: 12rem; }
+/* The catalog lists each kind of reading apart, each list scrolling on its own so that the
+   buttons stay on the screen; a source's template or address follows its name. */
+#source-catalog .picker { max-height: 14rem; }
+#source-catalog .picker label { align-items: baseline; overflow-wrap: anywhere; }
 .add-source .grow { flex: 1 1 22rem; }
+/* The projects a registry's login is given to, on a line of their own under its fields. */
+.add-source fieldset.login-projects { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: .25rem 1rem; margin: 0; padding: 0;
+  border: 0; min-width: 0; font-size: var(--text-sm); }
+.add-source fieldset.login-projects legend { padding: 0; color: var(--muted); }
 .add-source .grow input { flex: 1; min-width: 0; font-family: var(--mono); }
 /* On a phone a task is a block of its own: its name, then its fields one under another. */
 @media (max-width: 700px) {
@@ -1237,7 +1280,7 @@ td.threat .summary { margin-top: .2rem; }
 .modal p { margin: 0 0 .75rem; overflow-wrap: anywhere; }
 .modal p.muted { margin: 0 0 1rem; font-size: var(--text-md); }
 .modal .failed { margin: 0 0 1rem; }
-.modal [hidden] { display: none; }
+.modal [hidden], .modal .field[hidden] { display: none; }
 .modal .field {
   display: block; position: relative; margin: 0 0 .35rem; color: var(--muted); font-size: var(--text-sm);
 }
@@ -1246,6 +1289,8 @@ td.threat .summary { margin-top: .2rem; }
 }
 .modal .field :where(input:not([type="checkbox"], [type="file"]), textarea) { margin-bottom: .65rem; }
 .modal .field textarea { resize: vertical; }
+/* A switch in a dialog sits under its label, as a field does, and wraps on a phone. */
+.modal .field > .segmented { display: flex; flex-wrap: wrap; width: fit-content; max-width: 100%; margin: .25rem 0 .65rem; }
 .modal .actions { display: flex; justify-content: flex-end; gap: .5rem; margin-top: .25rem; }
 .modal form[method="dialog"] { display: flex; justify-content: flex-end; }
 /* A field whose list is being read shows a spinner at the right end of its input. */
@@ -1477,6 +1522,8 @@ td.source-quality .meter { margin-top: .3rem; }
 /* A part of a page under its main table: the feeds, the sources, the articles read, a
    campaign's findings.  Folded, its title is the summary that unfolds it. */
 .more-section { margin-top: 1.5rem; }
+/* The pages of a long list: newer to one side, older to the other, where it stands between. */
+.pager { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: .75rem var(--gutter) 0; }
 details.more-section > summary.list-title { cursor: pointer; width: max-content; max-width: calc(100% - 2 * var(--gutter)); }
 /* A page's longer explanation, folded under its one-line introduction. */
 details.about { padding: .25rem var(--gutter) 0; color: var(--muted); font-size: var(--text-sm); max-width: var(--measure-page); }
@@ -1925,20 +1972,22 @@ details.about p + p { padding-top: calc(1em - .2rem); }
 .docs-index { padding: .5rem 0 .75rem; position: sticky; top: var(--header-height, 0px); background: var(--bg);
   z-index: var(--z-sticky); border-bottom: 1px solid var(--line); }
 .docs-section { scroll-margin-top: calc(var(--header-height, 0px) + 4rem); }
-.docs-section h3 { margin: 1.5rem 0 .4rem; font-size: var(--text-base); }
-.docs-section p, .docs-section li { line-height: 1.6; }
-/* A block of code, with its copy button over its top right corner. */
-.docs .code { position: relative; margin: .5rem 0 1rem; }
-.docs pre {
+.docs-section h3, .mcp-connect h3 { margin: 1.5rem 0 .4rem; font-size: var(--text-base); }
+.docs-section p, .docs-section li, .mcp-connect p { line-height: 1.6; }
+/* A block of code, with its copy button over its top right corner: on the API page, in how an
+   agent connects, which the settings show too, and in the command a machine reports with. */
+:is(.docs, .mcp-connect, .machine-command) .code { position: relative; margin: .5rem 0 1rem; }
+:is(.docs, .mcp-connect, .machine-command) pre {
   margin: 0; padding: .7rem .85rem; padding-right: 4.5rem; overflow-x: auto; font-size: var(--mono-size);
   line-height: 1.5; border: 1px solid var(--line); border-radius: var(--box-radius);
   background: color-mix(in srgb, var(--fg) 5%, var(--bg));
 }
-.docs .copy { position: absolute; top: .4rem; right: .4rem; font-size: var(--text-xs); padding: .15rem .55rem; }
+:is(.docs, .mcp-connect, .machine-command) .copy { position: absolute; top: .4rem; right: .4rem; font-size: var(--text-xs);
+  padding: .15rem .55rem; }
 /* Making a personal token, a form of the page's like the others, on the text's margin. */
 .form-inline.token-form { padding: .25rem 0 .75rem; }
 /* A person's tokens scroll inside their box on a phone rather than past the page's edge. */
-.docs .wrap:has(> .tokens) { max-width: 100%; overflow-x: auto; }
+.mcp-connect .wrap:has(> .tokens) { max-width: 100%; overflow-x: auto; }
 .tokens time { white-space: nowrap; }
 /* The token is shown once, which the person is told above the commands holding it. */
 .token-once {

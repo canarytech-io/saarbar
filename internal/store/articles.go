@@ -8,12 +8,18 @@ import (
 )
 
 // ArticleState returns the state of an article already seen and how many times a model
-// was asked to read it.  It reports false for an article never seen.
+// was asked to read it.  It reports false for an article never seen, and ArticlePruned,
+// with no id, for one a cleanup took away.
 func (s *Store) ArticleState(source, guid string) (id int64, state string, attempts int, seen bool, err error) {
 	err = s.db.QueryRow(`SELECT id, state, attempts FROM article WHERE source = ? AND guid = ?`,
 		source, guid).Scan(&id, &state, &attempts)
 	if errors.Is(err, sql.ErrNoRows) {
-		return 0, "", 0, false, nil
+		var pruned int
+		err = s.db.QueryRow(`SELECT count(*) FROM article_pruned WHERE source = ? AND guid = ?`, source, guid).Scan(&pruned)
+		if err != nil || pruned == 0 {
+			return 0, "", 0, false, err
+		}
+		return 0, ArticlePruned, 0, true, nil
 	}
 	return id, state, attempts, err == nil, err
 }
@@ -58,6 +64,10 @@ func (s *Store) ArticleExtracted(id int64, extractor, prompt string, e Extractio
 	if err != nil {
 		return err
 	}
+	products, err := toJSON(e.Products)
+	if err != nil {
+		return err
+	}
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -65,10 +75,12 @@ func (s *Store) ArticleExtracted(id int64, extractor, prompt string, e Extractio
 	defer tx.Rollback()
 	if _, err := tx.Exec(`UPDATE article SET state = ?, attempts = attempts + 1, error = NULL,
 		extractor = ?, prompt = ?, vulnerability = ?, summary = ?, severity = ?, ids = ?, packages = ?,
+		affects = ?, vendor = ?, products = ?, exploited = ?,
 		model = ?, input_tokens = ?, output_tokens = ?,
 		read_seq = (SELECT coalesce(max(read_seq), 0) + 1 FROM article)
 		WHERE id = ?`, ArticleExtracted, extractor, nullable(prompt), e.Vulnerability, nullable(e.Summary),
 		nullable(e.Severity), ids, packages,
+		nullable(e.Affects), nullable(e.Vendor), products, e.Exploited,
 		nullable(e.Usage.Model), e.Usage.InputTokens, e.Usage.OutputTokens, id); err != nil {
 		return err
 	}
@@ -85,19 +97,26 @@ const articleCols = `a.id, a.source, a.guid, coalesce(a.url, ''), coalesce(a.tit
 	coalesce(a.model, ''), coalesce(a.input_tokens, 0), coalesce(a.output_tokens, 0),
 	coalesce(a.fingerprint, ''), a.sketch, a.links,
 	coalesce((SELECT f.family FROM article_family f WHERE f.article_id = a.id), 0),
-	(SELECT f.signals FROM article_family f WHERE f.article_id = a.id), coalesce(a.read_seq, 0)`
+	(SELECT f.signals FROM article_family f WHERE f.article_id = a.id), coalesce(a.read_seq, 0),
+	coalesce(a.affects, ''), coalesce(a.vendor, ''), a.products, coalesce(a.exploited, 0)`
+
+// leanArticleCols are articleCols with the sketch and the family's signals left out.
+var leanArticleCols = strings.NewReplacer("a.sketch,", "NULL,",
+	"(SELECT f.signals FROM article_family f WHERE f.article_id = a.id)", "NULL").Replace(articleCols)
 
 func scanArticle(sc interface{ Scan(...any) error }) (Article, error) {
 	var a Article
-	var ids, packages, sketch, links, signals sql.NullString
+	var ids, packages, sketch, links, signals, products sql.NullString
 	if err := sc.Scan(&a.ID, &a.Source, &a.GUID, &a.URL, &a.Title, &a.Published, &a.SeenAt,
 		&a.State, &a.Attempts, &a.Error, &a.Extractor, &a.Vulnerability, &a.Summary,
 		&a.Severity, &ids, &packages, &a.Prompt,
-		&a.Model, &a.InputTokens, &a.OutputTokens, &a.Fingerprint, &sketch, &links, &a.Family, &signals, &a.ReadSeq); err != nil {
+		&a.Model, &a.InputTokens, &a.OutputTokens, &a.Fingerprint, &sketch, &links, &a.Family, &signals, &a.ReadSeq,
+		&a.Affects, &a.Vendor, &products, &a.Exploited); err != nil {
 		return Article{}, err
 	}
 	FromJSON(ids.String, &a.IDs)
 	FromJSON(packages.String, &a.Packages)
+	FromJSON(products.String, &a.Products)
 	FromJSON(links.String, &a.Links)
 	FromJSON(sketch.String, &a.Sketch)
 	FromJSON(signals.String, &a.FamilySignals)
@@ -186,8 +205,51 @@ func (s *Store) Families() (map[int64]int64, error) {
 // first: those a spent budget left for later, or whose reading failed short of the last
 // attempt, whichever feed still lists them.
 func (s *Store) PendingArticles(since time.Time) ([]Article, error) {
-	return queryAll(s.db, scanArticle, `SELECT `+articleCols+` FROM article a WHERE a.state = ? AND a.seen_at >= ?
-		ORDER BY a.seen_at, a.id`, ArticlePending, Stamp(since))
+	return queryAll(s.db, scanArticle, `SELECT `+articleCols+` FROM article a
+		WHERE a.state = ? AND coalesce(a.queued_at, a.seen_at) >= ?
+		ORDER BY coalesce(a.queued_at, a.seen_at), a.id`, ArticlePending, Stamp(since))
+}
+
+// ArticleRepeats reports whether a source has recorded an article at the address and under
+// the title given already: the same article, which its feed gave another guid.  An address or
+// a title that is empty matches none.
+func (s *Store) ArticleRepeats(source, url, title string) (bool, error) {
+	if url == "" || title == "" {
+		return false, nil
+	}
+	var n int
+	err := s.db.QueryRow(`SELECT count(*) FROM article WHERE source = ? AND url = ? AND title = ?`,
+		source, url, title).Scan(&n)
+	return n > 0, err
+}
+
+// SharedAddress reports whether more than one article of a source links to the address,
+// which is then a page listing them rather than any one's own.
+func (s *Store) SharedAddress(source, url string) (bool, error) {
+	if url == "" {
+		return false, nil
+	}
+	var n int
+	err := s.db.QueryRow(`SELECT count(*) FROM article WHERE source = ? AND url = ?`, source, url).Scan(&n)
+	return n > 1, err
+}
+
+// RequeueArticles puts back to be read the articles seen since the time given that the
+// library may lack: those a model read as reporting no vulnerability under other
+// instructions than the prompt given, which narrower instructions left out, and those the
+// prefilter kept from the model.  Only the articles of a source this server reads are put
+// back: one taken from an engine was read by the engine's model, and one of a source
+// removed has no source to be read from.  Their window in the backlog runs from now.  It
+// answers how many it put back.
+func (s *Store) RequeueArticles(since time.Time, prompt string) (int64, error) {
+	res, err := s.db.Exec(`UPDATE article SET state = ?, attempts = 0, error = NULL, queued_at = ?
+		WHERE seen_at >= ? AND source IN (SELECT name FROM article_source) AND (state = ?
+			OR (state = ? AND coalesce(vulnerability, 0) = 0 AND coalesce(prompt, '') != ?))`,
+		ArticlePending, Now(), Stamp(since), ArticleUnrelated, ArticleExtracted, prompt)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
 }
 
 // Article returns one article by id.
@@ -200,47 +262,6 @@ func (s *Store) Article(id int64) (Article, error) {
 		return Article{}, err
 	}
 	return a, s.AnnotateArticles(&a)
-}
-
-// ArticleQuery selects articles.
-type ArticleQuery struct {
-	// Read keeps the articles a model was asked to read: pending, extracted or failed.
-	Read bool
-	// Since and Until bound when the articles were seen, Until excluded; empty, unbounded.
-	Since, Until string
-	Limit        int
-}
-
-// Articles returns articles, most recently seen first.
-func (s *Store) Articles(q ArticleQuery) ([]Article, error) {
-	query := `SELECT ` + articleCols + ` FROM article a WHERE 1 = 1`
-	var args []any
-	if q.Read {
-		query += ` AND a.state IN (?, ?, ?)`
-		args = append(args, ArticlePending, ArticleExtracted, ArticleFailed)
-	}
-	if q.Since != "" {
-		query += ` AND a.seen_at >= ?`
-		args = append(args, q.Since)
-	}
-	if q.Until != "" {
-		query += ` AND a.seen_at < ?`
-		args = append(args, q.Until)
-	}
-	query += ` ORDER BY a.seen_at DESC, a.id DESC`
-	if q.Limit > 0 {
-		query += ` LIMIT ?`
-		args = append(args, q.Limit)
-	}
-	out, err := queryAll(s.db, scanArticle, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	all := make([]*Article, len(out))
-	for i := range out {
-		all[i] = &out[i]
-	}
-	return out, s.AnnotateArticles(all...)
 }
 
 // ReadArticles returns at most limit articles the model read after the reading numbered

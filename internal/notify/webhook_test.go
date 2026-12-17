@@ -3,12 +3,14 @@ package notify
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/canarytech-io/saarbar/internal/fetch"
 	"github.com/canarytech-io/saarbar/internal/store"
 )
 
@@ -82,5 +84,62 @@ func TestAWebhookReceivesTheEventSigned(t *testing.T) {
 	err := hook.Send(context.Background(), ts.URL+"/hook?token=s3cret", Message{Event: Event{Kind: "check"}})
 	if err == nil || !strings.Contains(err.Error(), "403") || strings.Contains(err.Error(), "s3cret") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+// The hosts and the secret are read as they are at each delivery, when the settings page
+// keeps them: a host no longer allowed is refused, a secret changed signs from then on.
+func TestAWebhookFollowsTheSettings(t *testing.T) {
+	got := make(chan http.Header, 1)
+	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got <- r.Header.Clone()
+	}))
+	defer ts.Close()
+	hosts, secret := []string{"127.0.0.1"}, "first-secret"
+	hook := NewWebhook(nil, "")
+	hook.Current = func() ([]string, string, bool, error) { return hosts, secret, false, nil }
+	hook.client = ts.Client()
+	m := Message{Event: Event{Kind: "test"}}
+	if err := hook.Send(context.Background(), ts.URL+"/in", m); err != nil {
+		t.Fatal(err)
+	}
+	if h := <-got; h.Get("X-Saarbar-Signature") == "" {
+		t.Errorf("unsigned: %v", h)
+	}
+	secret = ""
+	if err := hook.Send(context.Background(), ts.URL+"/in", m); err != nil {
+		t.Fatal(err)
+	}
+	if h := <-got; h.Get("X-Saarbar-Signature") != "" {
+		t.Errorf("signed with no secret: %v", h)
+	}
+	hosts = []string{"hooks.example.org"}
+	if err := hook.Send(context.Background(), ts.URL+"/in", m); err == nil {
+		t.Error("a host no longer allowed was posted to")
+	}
+	hook.Current = func() ([]string, string, bool, error) {
+		return nil, "", false, errors.New("the settings cannot be read")
+	}
+	if err := hook.Send(context.Background(), ts.URL+"/in", m); err == nil {
+		t.Error("posted without reading the settings")
+	}
+}
+
+// Hosts the settings page set are posted to outside this network only, whatever a host's
+// name resolves to; config.yaml's may lead inside, as its author chose.
+func TestAWebhookTheSettingsSetPostsOutsideOnly(t *testing.T) {
+	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer ts.Close()
+	hook := NewWebhook(nil, "")
+	m := Message{Event: Event{Kind: "test"}}
+	hook.Current = func() ([]string, string, bool, error) { return []string{"127.0.0.1"}, "", true, nil }
+	err := hook.Send(context.Background(), ts.URL+"/in?token=s3cret", m)
+	if !errors.Is(err, fetch.ErrInside) || strings.Contains(err.Error(), "s3cret") {
+		t.Errorf("a page's host inside = %v, want ErrInside", err)
+	}
+	hook.Current = func() ([]string, string, bool, error) { return []string{"127.0.0.1"}, "", false, nil }
+	hook.client = ts.Client()
+	if err := hook.Send(context.Background(), ts.URL+"/in", m); err != nil {
+		t.Errorf("config.yaml's host inside = %v", err)
 	}
 }

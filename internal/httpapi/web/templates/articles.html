@@ -56,7 +56,7 @@ Each {{term "source" "source"}} is judged by its record, and articles telling on
 </table></div>
 </details>
 <section class="more-section">
-<h2 class="list-title">Articles read</h2>
+<h2 class="list-title">Articles read: {{.Total}}</h2>
 <div class="wrap inset scrolls wide"><table class="grid">
 <thead><tr><th>Seen</th><th>Source</th><th>Article</th><th>Outcome</th><th>Quality</th></tr></thead>
 <tbody>
@@ -65,7 +65,7 @@ Each {{term "source" "source"}} is judged by its record, and articles telling on
   <td><time datetime="{{.SeenAt}}">{{.SeenAt}}</time></td>
   <td>{{.Source}}</td>
   <td class="advisory"><a class="external" href="{{.URL}}" target="_blank" rel="noopener">{{or .Title .URL}}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg></a>{{with .Summary}}<div>{{.}}</div>{{end}}</td>
-  <td>{{if eq .State "extracted"}}{{if .Vulnerability}}{{len .Packages}} package{{if ne (len .Packages) 1}}s{{end}}{{range .Packages}}<div class="muted">{{.Ecosystem}} <span class="mono">{{.Name}}</span></div>{{end}}{{else}}<span class="muted">no affected package</span>{{end}}
+  <td>{{if eq .State "extracted"}}{{if .Vulnerability}}{{if .Packages}}{{len .Packages}} package{{if ne (len .Packages) 1}}s{{end}}{{range .Packages}}<div class="muted">{{.Ecosystem}} <span class="mono">{{.Name}}</span></div>{{end}}{{else}}a vulnerability in {{or .Affects "something unnamed"}}{{range .Products}}<div class="muted">{{.}}</div>{{end}}{{end}}{{if .Exploited}} <span class="kev">exploited, reported</span>{{end}}{{else}}<span class="muted">no vulnerability</span>{{end}}
     {{- else if eq .State "failed"}}<span class="failed" title="{{.Error}}">failed {{.Attempts}} times</span>
     {{- else}}<span class="progress" title="{{.Error}}">pending</span>{{end}}
     {{- if and $.CanRead (ne .State "extracted")}} <button type="button" class="btn read-article" data-id="{{.ID}}" title="have the model read it now, outside the budget">read</button>{{end}}</td>
@@ -73,10 +73,17 @@ Each {{term "source" "source"}} is judged by its record, and articles telling on
     {{- if and .Family (ne .Family .ID)}}<div class="repeat" title="{{range .FamilySignals}}{{.Detail}}; {{end}}">same story as {{.Family}}</div>{{end}}</td>
 </tr>
 {{else}}
-<tr><td colspan="5" class="muted">No article has been read by the model yet.</td></tr>
+<tr><td colspan="5" class="muted">{{if .Offset}}No article this far back.{{else}}No article has been read by the model yet.{{end}}</td></tr>
 {{end}}
 </tbody>
 </table></div>
+{{- if or .Newer .Older}}
+<nav class="pager" aria-label="pages of articles">
+  {{- if .Newer}}<a class="btn" href="{{.Newer}}" rel="prev">newer</a>{{end}}
+  <span class="muted">articles {{.First}} to {{.Last}} of {{.Total}}</span>
+  {{- if .Older}}<a class="btn" href="{{.Older}}" rel="next">older</a>{{end}}
+</nav>
+{{- end}}
 </section>
 <script defer src="/static/articles.js"></script>
 {{template "foot"}}

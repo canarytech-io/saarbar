@@ -47,6 +47,8 @@ type Config struct {
 	Telegram Telegram `yaml:"telegram"`
 	// DependencyTrack is the Dependency-Track read, if any.
 	DependencyTrack DependencyTrack `yaml:"dependency_track"`
+	// Images says which container registries on the server's own network it may read.
+	Images Images `yaml:"images"`
 	// Exploitation is the watch of what is known of vulnerabilities being exploited:
 	// CISA's catalog and FIRST's EPSS, which order and mark what the notifications list.
 	Exploitation Exploitation `yaml:"exploitation"`
@@ -277,8 +279,9 @@ type Articles struct {
 	// Period is how often the sources are read.
 	Period  time.Duration `yaml:"period"`
 	Sources []Source      `yaml:"sources"`
-	// Prefilter, set by default, hands a model only the articles that name a package some
-	// inventory holds.  Unset, every article is read by the model.
+	// Prefilter hands a model only the articles that name a package some inventory holds.
+	// Unset, every article is read by the model, so that the library holds every
+	// vulnerability the articles report, not only those in an installed package.
 	Prefilter *bool     `yaml:"prefilter"`
 	Extractor Extractor `yaml:"extractor"`
 	// Budget bounds what the model is asked to read per period; unset, nothing does.
@@ -307,6 +310,9 @@ type Budget struct {
 type Source struct {
 	Name string `yaml:"name"`
 	URL  string `yaml:"url"`
+	// Template names the template that reads the source's articles with no model asked;
+	// empty, the model reads them.
+	Template string `yaml:"template"`
 }
 
 // Extractor is the model that reads an article and says which packages it reports
@@ -350,8 +356,9 @@ const (
 // Enabled reports whether any source is configured.
 func (a Articles) Enabled() bool { return len(a.Sources) > 0 }
 
-// Prefiltered reports whether an article must name an installed package to be read.
-func (a Articles) Prefiltered() bool { return a.Prefilter == nil || *a.Prefilter }
+// Prefiltered reports whether an article must name an installed package to be read: only
+// when the configuration says so.
+func (a Articles) Prefiltered() bool { return a.Prefilter != nil && *a.Prefilter }
 
 // Advisories configures the advisory watch.
 type Advisories struct {

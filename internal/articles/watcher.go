@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/canarytech-io/saarbar/internal/families"
@@ -51,6 +52,9 @@ type Budget struct {
 type Source struct {
 	Name string
 	URL  string
+	// Template names the template that reads its articles with no model asked; empty, or
+	// one this binary does not know, the model reads them.
+	Template string
 }
 
 // Notifier is told about the packages an article reports affected on a branch.
@@ -89,6 +93,9 @@ type Watcher struct {
 	// EngineHTTP reaches the engines, the other servers whose article feed is taken; nil,
 	// the default client.
 	EngineHTTP *http.Client
+	// Records are where the templates read the advisories' records; empty fields are the
+	// public addresses.
+	Records Records
 
 	// mu keeps a cycle and an ingestion from running at once, the budget being theirs.
 	mu sync.Mutex
@@ -98,6 +105,12 @@ type Watcher struct {
 	// backoff how long the next waits after the server refused for now.
 	asked   time.Time
 	backoff time.Duration
+	// answered is when the model last answered a reading, which tells a server that is up
+	// from one that is down.
+	answered time.Time
+	// held is whether the last cycle left articles for the server's sake, which the next
+	// cycle comes sooner for.
+	held atomic.Bool
 	// wait holds a request back for the time given; nil waits on a timer.  A test replaces it.
 	wait func(context.Context, time.Duration) error
 	// turns lets the requests through pace one at a time, made at the first.
@@ -139,7 +152,7 @@ func (w *Watcher) Poll(ctx context.Context) error {
 			failures = append(failures, fmt.Errorf("%s: %w", src.Name, err))
 		}
 	}
-	if err := w.backlog(ctx, c); err != nil {
+	if err := w.backlog(ctx, settings.Sources, c); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -159,14 +172,20 @@ func (w *Watcher) Poll(ctx context.Context) error {
 			failures = append(failures, fmt.Errorf("engine %s: %w", e.Name, err))
 		}
 	}
+	if err := w.cleanUp(); err != nil {
+		failures = append(failures, fmt.Errorf("cleaning the articles up: %w", err))
+	}
 	if err := w.group(); err != nil {
 		failures = append(failures, fmt.Errorf("grouping the articles into families: %w", err))
 	}
+	w.held.Store(c.refused > 0)
 	if c.articles > 0 || c.refused > 0 {
 		// How many ran at once tells a model server taking one at a time, or a feed giving
 		// one article a reading, from a bound not reached.
 		w.Log.Info("articles read", "articles", c.articles, "refused", c.refused, "tokens", c.tokens,
-			"at_once", c.parallel, "most_at_once", c.most)
+			"at_once", c.parallel, "most_at_once", c.most, "by_template", c.templated)
+	} else if c.templated > 0 {
+		w.Log.Info("articles read", "by_template", c.templated)
 	}
 	if c.unread > 0 {
 		w.Log.Warn("no model is set for reading articles: they wait, pending, until the settings page gives the task one",
@@ -178,48 +197,6 @@ func (w *Watcher) Poll(ctx context.Context) error {
 			"budget_articles", c.budget.Articles, "budget_tokens", c.budget.Tokens)
 	}
 	return errors.Join(failures...)
-}
-
-// backlog reads the pending articles no feed listed this cycle: those a spent budget left,
-// or a failed reading, once their feed has moved on.  The page is what is read, the feed
-// no longer carrying the article.
-func (w *Watcher) backlog(ctx context.Context, c *cycle) error {
-	pending, err := w.Store.PendingArticles(time.Now().Add(-backlogWindow))
-	if err != nil {
-		return err
-	}
-	for _, a := range pending {
-		if c.handled[a.ID] {
-			continue
-		}
-		if err := c.room(ctx); err != nil {
-			return err
-		}
-		if !w.afford(c, a.ID) {
-			c.free()
-			continue
-		}
-		item := Item{GUID: a.GUID, URL: a.URL, Title: a.Title}
-		if t, err := store.ParseTime(a.Published); err == nil {
-			item.Published = t
-		}
-		text, links := w.text(ctx, item)
-		if strings.TrimSpace(text) == "" {
-			// Nothing to read until the page answers; it stays pending.
-			c.skip()
-			continue
-		}
-		if err := w.evidence(a.ID, text, links); err != nil {
-			c.skip()
-			return err
-		}
-		src := Source{Name: a.Source}
-		c.read(src.Name, func() error { return w.extract(ctx, src, item, a.ID, text, c) })
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-	}
-	return nil
 }
 
 // read reads one source, and answers how many items its feed held, what failed among its
@@ -252,14 +229,30 @@ func (w *Watcher) read(ctx context.Context, src Source, m mentions, c *cycle) (i
 // found pending.
 func (w *Watcher) ingest(ctx context.Context, src Source, items []Item, m mentions, c *cycle, baseline time.Time) ([]int64, error) {
 	var ids []int64
+	items = ownText(items)
+	t, templated := TemplateNamed(src.Template)
 	for _, item := range items {
 		id, state, _, seen, err := w.Store.ArticleState(src.Name, item.GUID)
 		if err != nil {
 			return ids, err
 		}
+		if state == store.ArticlePruned {
+			// A cleanup took it away: listed still, it is not recorded again.
+			continue
+		}
 		if seen && state != store.ArticlePending {
 			ids = append(ids, id)
 			continue
+		}
+		// A feed that gives an article a new guid at each reading, as CrowdStrike's does,
+		// would have it recorded and read again each time: the same address and title are
+		// the article already recorded.
+		if !seen {
+			if repeat, err := w.Store.ArticleRepeats(src.Name, item.URL, item.Title); err != nil {
+				return ids, err
+			} else if repeat {
+				continue
+			}
 		}
 		a := store.Article{Source: src.Name, GUID: item.GUID, URL: item.URL, Title: item.Title}
 		if !item.Published.IsZero() {
@@ -272,7 +265,25 @@ func (w *Watcher) ingest(ctx context.Context, src Source, items []Item, m mentio
 			}
 			continue
 		}
-		text, links := w.text(ctx, item)
+		if templated {
+			// The template reads the advisory's records: no page, no prefilter, no budget.
+			if !seen {
+				a.State = store.ArticlePending
+				if id, err = w.Store.AddArticle(a); err != nil {
+					return ids, err
+				}
+			}
+			ids = append(ids, id)
+			c.handled[id] = true
+			if err := w.templated(ctx, src, t, item, id, c); err != nil {
+				if ctx.Err() != nil {
+					return ids, ctx.Err()
+				}
+				c.fail(src.Name, err)
+			}
+			continue
+		}
+		text, links, unread := w.text(ctx, item)
 		if !seen {
 			a.State = store.ArticlePending
 			if c.prefilter && !m.in(item.Title+"\n"+text) {
@@ -286,6 +297,16 @@ func (w *Watcher) ingest(ctx context.Context, src Source, items []Item, m mentio
 			}
 		}
 		ids = append(ids, id)
+		if unread != nil {
+			// Skipped, the attempt counted: the next reading tries it again while its feed
+			// lists it.  A page gone ends it at once.
+			if err := w.pageFailed(id, unread); err != nil {
+				return ids, err
+			}
+			c.handled[id] = true
+			c.fail(src.Name, fmt.Errorf("%s: %w", item.URL, unread))
+			continue
+		}
 		if err := w.evidence(id, text, links); err != nil {
 			return ids, err
 		}
@@ -339,34 +360,6 @@ func (w *Watcher) Ingest(ctx context.Context, src Source, items []Item, budget B
 		err = gerr
 	}
 	return Ingested{Articles: ids, Read: c.articles, Tokens: c.tokens, Deferred: c.deferred}, err
-}
-
-// text is the article as plain text: what the feed carries, or the article's page when
-// that is only a summary; and the addresses whichever was read links to.
-func (w *Watcher) text(ctx context.Context, item Item) (string, []string) {
-	text, links := item.Text, item.Links
-	if !item.Full && len(text) < shortText && strings.HasPrefix(item.URL, "http") {
-		page, err := w.get(ctx, item.URL, 8<<20)
-		if err != nil {
-			w.Log.Warn("reading an article's page", "url", item.URL, "err", err)
-		} else if t := Text(string(page)); len(t) > len(text) {
-			text = t
-			links = Links(string(page), item.URL)
-		}
-	}
-	if len(text) > maxText {
-		text = strings.ToValidUTF8(text[:maxText], "") + "\n[the rest of the page is left out]"
-	}
-	return text, links
-}
-
-// evidence records what tells the article derived from another, before it is read.
-func (w *Watcher) evidence(id int64, text string, links []string) error {
-	fp := ""
-	if f := families.Fingerprint(text); f != 0 {
-		fp = fmt.Sprintf("%016x", f)
-	}
-	return w.Store.ArticleEvidence(id, fp, families.Sketch(text), links)
 }
 
 // familyWindow is how far back the articles are grouped into families: a story is
@@ -446,13 +439,18 @@ func (w *Watcher) extract(ctx context.Context, src Source, item Item, id int64, 
 		c.count(func() { c.unread++ })
 		return nil
 	}
-	refused := errors.Is(err, llm.ErrRateLimited)
-	w.sent(started, refused)
+	// A refusal for now, or a failure to answer while the model answers nothing else, is the
+	// server's: down, or its model unloaded.  Nothing is wrong with the article: it stays
+	// pending, no attempt counted, and the next request waits longer.  The others go on, and
+	// past a few the cycle asks nothing more.  A server that took the request and did not
+	// answer it in time is not down, though: the article is too long for it, and would be as
+	// long again, so the attempt is counted even when nothing else was answered meanwhile.
+	down := errors.Is(err, llm.ErrUnavailable) && !w.answering(started) && !timedOut(err)
+	refused := errors.Is(err, llm.ErrRateLimited) || down
+	w.sent(started, refused, err == nil)
 	if refused && ctx.Err() == nil {
-		// Nothing is wrong with the article: it stays pending, no attempt counted, and the
-		// next request waits longer.  The others go on.
 		c.count(func() { c.refused++ })
-		w.Log.Warn("the model server refused to read an article for now: it waits", "source", src.Name,
+		w.Log.Warn("the model server could not read an article for now: it waits", "source", src.Name,
 			"url", item.URL, "extractor", w.Extractor.Name(), "err", err)
 		return w.Store.ArticleRefused(id, err)
 	}

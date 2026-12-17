@@ -64,7 +64,11 @@ type extractor struct {
 	fail    map[string]bool
 	// refuse answers as a model server refusing for now, 429.
 	refuse map[string]bool
-	read   []string
+	// down answers as a model server that could not answer, its model unloaded.
+	down map[string]bool
+	// slow answers as a model server that took the request and did not answer it in time.
+	slow map[string]bool
+	read []string
 }
 
 func (e *extractor) Name() string { return "test:model" }
@@ -78,6 +82,13 @@ func (e *extractor) Extract(_ context.Context, article string) (store.Extraction
 			}
 			if e.refuse[title] {
 				return store.Extraction{}, fmt.Errorf("the model server answered 429 Too Many Requests: %w", llm.ErrRateLimited)
+			}
+			if e.down[title] {
+				return store.Extraction{}, fmt.Errorf("the model server answered 400 Bad Request: No models loaded: %w", llm.ErrUnavailable)
+			}
+			if e.slow[title] {
+				return store.Extraction{}, fmt.Errorf("Post \"http://192.0.2.1/api/chat\": %w: %w", context.DeadlineExceeded,
+					llm.ErrUnavailable)
 			}
 			return answer, nil
 		}
@@ -550,7 +561,8 @@ func TestAnArticleIsReadAtOnceWhenAsked(t *testing.T) {
 	if err := w.ReadArticle(ctx, third); !errors.Is(err, ErrNothingToRead) {
 		t.Errorf("an empty page = %v", err)
 	}
-	if _, state, attempts, _, _ := s.ArticleState("oss", "3"); state != store.ArticlePending || attempts != 0 {
-		t.Errorf("third article = %q after %d attempts, want pending and untried", state, attempts)
+	// Read again, it would give nothing again: it is given up rather than left pending.
+	if _, state, attempts, _, _ := s.ArticleState("oss", "3"); state != store.ArticleFailed || attempts != 1 {
+		t.Errorf("third article = %q after %d attempts, want failed after one", state, attempts)
 	}
 }

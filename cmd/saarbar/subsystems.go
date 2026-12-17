@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"syscall"
 	"time"
@@ -24,17 +25,21 @@ import (
 	"github.com/canarytech-io/saarbar/internal/graph"
 	"github.com/canarytech-io/saarbar/internal/gravatar"
 	"github.com/canarytech-io/saarbar/internal/httpapi"
+	"github.com/canarytech-io/saarbar/internal/images"
 	"github.com/canarytech-io/saarbar/internal/logging"
 	"github.com/canarytech-io/saarbar/internal/maturity"
 	"github.com/canarytech-io/saarbar/internal/mcp"
 	"github.com/canarytech-io/saarbar/internal/metrics"
 	"github.com/canarytech-io/saarbar/internal/models"
 	"github.com/canarytech-io/saarbar/internal/notify"
+	"github.com/canarytech-io/saarbar/internal/quality"
 	"github.com/canarytech-io/saarbar/internal/rag"
+	"github.com/canarytech-io/saarbar/internal/registry"
 	"github.com/canarytech-io/saarbar/internal/research"
 	"github.com/canarytech-io/saarbar/internal/scanner"
 	"github.com/canarytech-io/saarbar/internal/scheduler"
 	"github.com/canarytech-io/saarbar/internal/store"
+	"github.com/canarytech-io/saarbar/internal/webhooks"
 )
 
 // subsystems holds what run builds.  Each part is built from those before it, so run calls
@@ -62,6 +67,12 @@ type subsystems struct {
 	// the checker and the settings page alike.  It gets the secret key once the models
 	// have opened it.
 	repositories *gitaccess.Keeper
+	// webhooks keeps the forges whose deliveries are read and where webhook targets post.
+	webhooks *webhooks.Keeper
+	// images reads the tags of the images watched and pulls them for their checks, with the
+	// logins logins keeps, which get the secret key once the models have opened it.
+	images *images.Watcher
+	logins *images.Logins
 
 	// What the configuration may leave out, nil when it does.
 	dtrack       *dependencytrack.Connector
@@ -105,13 +116,17 @@ func (s *subsystems) buildNotifier(baseURL string) error {
 	if baseURL == "" {
 		log.Warn("-base-url is not given, notifications will carry no link to the dashboard")
 	}
+	// The settings page's webhooks apply once saved; config.yaml's until then.
+	s.webhooks = &webhooks.Keeper{Store: s.db, Hosts: cfg.Webhooks.Hosts, Secret: cfg.Webhooks.Secret}
+	hook := notify.NewWebhook(cfg.Webhooks.Hosts, cfg.Webhooks.Secret)
+	hook.Current = s.webhooks.Outgoing
 	s.notifier = &notify.Notifier{
 		Store:   s.db,
 		Metrics: s.counted,
 		Transports: map[string]notify.Transport{
 			store.MediumEmail:      email,
 			store.MediumGoogleChat: notify.NewGoogleChat(),
-			store.MediumWebhook:    notify.NewWebhook(cfg.Webhooks.Hosts, cfg.Webhooks.Secret),
+			store.MediumWebhook:    hook,
 		},
 		BaseURL: baseURL,
 		Log:     log,
@@ -135,11 +150,39 @@ func (s *subsystems) buildNotifier(baseURL string) error {
 	return nil
 }
 
+// warnWebhooks says as the server starts what of the webhooks has no effect.  Once the
+// settings page saved where the targets post, its settings apply in place of config.yaml's,
+// and an edit of the file would otherwise go unseen; a forge whose deliveries are read but
+// that was given no host, as a Gitea kept before forges had hosts, acts on none.  It reads
+// the secrets, so it runs once the secret key is known.
+func (s *subsystems) warnWebhooks() {
+	overridden, hosts, err := s.webhooks.Overridden()
+	switch {
+	case err != nil:
+		s.log.Error("reading the outgoing webhook settings", "err", err)
+	case overridden:
+		s.log.Warn("config.yaml's webhooks are not read: the settings page saved its own, which apply; "+
+			"change them there", "config_hosts", s.cfg.Webhooks.Hosts, "settings_hosts", hosts)
+	}
+	overview, err := s.webhooks.Overview()
+	if err != nil {
+		s.log.Error("reading the incoming webhook settings", "err", err)
+		return
+	}
+	for _, f := range overview.Forges {
+		if f.Idle() {
+			s.log.Warn("a forge's webhook acts on no repository until the settings page names the hosts of its "+
+				"repositories", "forge", f.Name)
+		}
+	}
+}
+
 // buildChecks builds the checker, the scheduler that runs it, and the Dependency-Track
 // connector, which queues its checks through the scheduler.
 func (s *subsystems) buildChecks(scan *scanner.Scanner) {
 	cfg := s.cfg
 	s.repositories = &gitaccess.Keeper{Store: s.db}
+	s.buildImages()
 	s.matcher = newMatcher(cfg, s.db, s.notifier, s.counted, s.log)
 	check := &checker.Checker{
 		Store:                  s.db,
@@ -155,6 +198,7 @@ func (s *subsystems) buildChecks(scan *scanner.Scanner) {
 		VEXIssuers:             cfg.VEX.Issuers,
 		UntrustedRepositoryVEX: cfg.VEX.RepositoryUntrusted(),
 		Inventoried:            s.matcher,
+		Images:                 s.images,
 	}
 	s.sched = scheduler.New(s.db, check, cfg.DefaultPeriod, cfg.MaxConcurrentChecks, s.log)
 	s.sched.RetryDelay = cfg.RetryDelay
@@ -164,6 +208,18 @@ func (s *subsystems) buildChecks(scan *scanner.Scanner) {
 		s.dtrack = &dependencytrack.Connector{Client: dependencytrack.NewClient(d.URL, d.APIKey), Store: s.db, Checks: s.sched,
 			Prefix: d.Prefix, Issuer: d.Issuer, Tags: d.Tags, Period: d.Period, Log: s.log, Metrics: s.counted}
 	}
+}
+
+// buildImages builds the image watch: the registry client, reading each registry with the
+// login the settings keep for it, and the watcher, which keeps the images it pulls beside
+// the checkouts, as many as images.max_disk_gib holds.  A checkout's directory is its repository's name, which no git host lets
+// hold a +, so the images' directory is no repository's.
+func (s *subsystems) buildImages() {
+	client := &registry.Client{Inside: s.cfg.Images.InsideRegistries}
+	s.logins = &images.Logins{Store: s.db, Check: client.Check, OnChange: client.Forget}
+	client.Login = s.logins.Login
+	s.images = &images.Watcher{Store: s.db, Registry: client, Period: images.DefaultPeriod,
+		Dir: filepath.Join(s.cfg.Workdir, "+images"), MaxDisk: s.cfg.Images.MaxDisk(), Log: s.log}
 }
 
 // webAssets says where the web assets are read from: the executable, or the directory
@@ -193,13 +249,14 @@ func (s *subsystems) buildAPI(watch string) error {
 	}
 	s.api = &httpapi.Server{
 		Store:           s.db,
+		Quality:         &quality.Cache{Store: s.db},
 		Trigger:         s.sched,
 		Requester:       s.sched,
 		Token:           cfg.Auth.Token,
 		RequestToken:    cfg.Auth.RequestToken,
 		MetricsToken:    cfg.Auth.MetricsToken,
 		PublicReport:    cfg.Articles.PublicReport,
-		WebhookHosts:    cfg.Webhooks.Hosts,
+		Webhooks:        s.webhooks,
 		Channels:        s.channels,
 		Notifier:        s.notifier,
 		DependencyTrack: s.dtrack,
@@ -215,6 +272,8 @@ func (s *subsystems) buildAPI(watch string) error {
 		Skills:          claude.Skills,
 		Models:          s.models,
 		Repositories:    s.repositories,
+		Images:          s.images,
+		Logins:          s.logins,
 		Assets:          assets,
 		Build:           build,
 		Log:             s.log,

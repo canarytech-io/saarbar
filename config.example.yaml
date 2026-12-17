@@ -107,7 +107,8 @@ auth:
 # proxy, reads the client's address from X-Forwarded-For, and lets people in by signing in
 # with auth.oidc; a bearer token is accepted in
 # the Authorization header alone.  The proxy terminates TLS.  trusted_proxies takes
-# addresses, or ranges no wider than a /8.
+# addresses, or ranges no wider than a /8.  The commands a monitored machine reports with
+# name the server by url.
 # public:
 #   url: https://saarbar.example.org
 #   listen: 192.0.2.22:8081
@@ -134,7 +135,11 @@ smtp:
 
 # Webhooks: a branch may post each message, as a JSON event, to an HTTPS address on one of
 # these hosts and no other, so that no one adding a webhook has the server post into its
-# own network.  Without hosts, no webhook can be added.
+# own network.  Without hosts, no webhook can be added.  These alone may name a host of
+# the server's own network.  Once an owner saves the hosts on the settings page, under
+# webhooks, the page's apply and these no longer do, which the server warns of as it
+# starts.  The webhooks a forge sends, which check a branch as it is pushed, are set there
+# alone.
 # webhooks:
 #   hosts: [hooks.example.org]
 #   # Signs each body: X-Saarbar-Signature is sha256=<hex HMAC-SHA256 of the body>.
@@ -159,7 +164,8 @@ smtp:
 #   bot_token_file: /run/secrets/saarbar_telegram_bot
 
 # A check is dropped once it is both past keep_days and beyond the most recent
-# keep_checks of its branch.
+# keep_checks of its branch.  Articles and their matches are dropped past keep_days too;
+# the settings page's articles tab may clean the articles up sooner, by age, number or size.
 retention:
   keep_checks: 200
   keep_days: 365
@@ -187,6 +193,19 @@ exploitation:
   # kev_url:  https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json
   # epss_url: https://epss.empiricalsecurity.com/epss_scores-current.csv.gz
 
+# A container image is read from its registry only at an address outside the server's own
+# network and machine, whatever its name resolves to.  A registry inside is read once named
+# here, as a login's host is, and reached at that host and port alone (443 unless given):
+# name its token service too where it answers at another.
+# The images pulled to be checked are kept beside the checkouts, so that one whose tag has
+# not moved is not pulled again, up to max_disk_gib together: the images least recently
+# checked are deleted to make room for another.  0 keeps none once scanned.
+# images:
+#   inside_registries:
+#     - localhost:5000
+#     - harbor.example.org
+#   max_disk_gib: 20
+
 # The article watch reads security articles as they are published, before any database
 # records what they report.  A model reads each article that names a package some branch
 # installs, says which packages it reports affected and at which versions, and the branches
@@ -200,8 +219,13 @@ exploitation:
 #     - {name: oss-security, url: "https://seclists.org/rss/oss-sec.rss"}
 #     - {name: the-hacker-news, url: "https://feeds.feedburner.com/TheHackersNews"}
 #     - {name: aikido, url: "https://www.aikido.dev/blog/rss.xml"}
-#   # Unset, only the articles naming an installed package are read by the model.
-#   # prefilter: false
+#     # A template reads an advisory's own record with no model asked: osv, cve, msrc,
+#     # redhat-csaf, cisa-csaf, ubuntu-usn or gentoo-glsa.  The settings page's catalog
+#     # carries some seventy sources, these among them, ready to take.
+#     - {name: debian, url: "https://www.debian.org/security/dsa", template: osv}
+#   # Unset, the model reads every article, so that the library holds every vulnerability
+#   # reported.  Set, only the articles naming an installed package are read: fewer tokens.
+#   # prefilter: true
 #   # The browser service, which reads a feed or an article's page through a real browser
 #   # when the site turns a plain request away: the compose file's browser profile, read
 #   # even when the sources are the settings page's.  Unset, none is asked.

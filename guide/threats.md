@@ -132,7 +132,8 @@ A vulnerability is written about before a database records it.  The server reads
 feeds (RSS or Atom), has a model read each new article that names a package some branch
 installs, and notifies the branches installing an affected version.  These matches are **unconfirmed**: the message says so, and names the
 article and the model that read it.  `/articles` on the dashboard lists them with the
-articles read; `GET /v1/articles` answers the same.  An admin's **read** button beside a
+articles read, counted in its heading; `GET /v1/articles` answers the same, the count as
+`total`.  An admin's **read** button beside a
 pending or failed article has the model read it at once, rather than at the next reading,
 `POST /v1/articles/{id}/read` by the API.
 
@@ -170,7 +171,7 @@ auth:
 ```
 
 A server that reads articles only to share them has no branches to name a package, so it
-reads them with `prefilter: false`.
+leaves the prefilter off.
 
 The same vulnerabilities come as OSV records, for osv-scanner and the tools that read OSV:
 `GET /v1/feed/osv/all.zip`, `GET /v1/feed/osv/npm/all.zip` for one ecosystem, or
@@ -192,9 +193,21 @@ The model is the one the **settings** page gives *reading articles*: an Ollama o
 machine, nothing leaving it, a model an OpenAI-compatible server runs, or Claude.  See
 [Models](models.md).  Until one is set, the articles wait, pending.
 
-The model is given the article and nothing else.  Only articles that name an
-installed package reach it, which keeps a source of fifty articles a day to a few readings;
-`prefilter: false` has it read every article.  Some sites refuse to serve their pages to the
+The model is given the article and nothing else.  It reads every article, and keeps every
+vulnerability reported, in a package or not: a flaw in an appliance, an operating system or
+a hosted service is in the library and the weekly report, marked **product**, though no
+branch can be matched to it.  Only packages are matched to your branches.  `prefilter: true`
+has the model read only the articles that name an installed package, which keeps a source
+of fifty articles a day to a few readings, and the library to what you install.
+
+When the instructions the model is given change, an admin has the articles of the last days
+read again, so that the library holds what the earlier instructions left out:
+
+```sh
+curl -H "$auth" -X POST -d '{"days": 30}' $SAARBAR_URL/v1/articles/reread
+```
+
+They are read within the budget over the next readings.  Some sites refuse to serve their pages to the
 server; the summary their feed carries is read instead.
 
 The sources are kept on the **settings** page, under *the article watch*, by the admins:
@@ -206,6 +219,13 @@ A source's name keys its record, so it is fixed once added.  The same section se
 the sources are read, the prefilter, and a bound on what the model reads per reading,
 keeping a burst of news from holding the GPU for hours.  A change applies from the next
 reading, and a source added or resumed is read at once, without a restart.
+
+Its **cleanup** keeps the library within bounds: the articles older than a number of days,
+the oldest past a number of articles, and the oldest past a size in megabytes are taken away
+after each reading.  An empty bound is none.  An article still to be read, matched to one of
+your branches, found by a research campaign, or seen in the last week always stays, and one
+taken away is not read again when its feed still lists it.  **Clean up now** applies the
+saved bounds at once and gives the room back to the disk.
 
 A server started with an `articles` section in its configuration takes it into the settings
 once, the first time it names a source; from then on the settings page rules, and where the
@@ -229,8 +249,21 @@ auth="Authorization: Bearer $SAARBAR_TOKEN"             # a personal token, or t
 curl -H "$auth" $SAARBAR_URL/v1/settings/articles
 curl -H "$auth" -X POST -d '{"name": "oss-security", "url": "https://seclists.org/rss/oss-sec.rss"}' $SAARBAR_URL/v1/settings/articles/sources
 curl -H "$auth" -X PATCH -d '{"paused": true}' $SAARBAR_URL/v1/settings/articles/sources/oss-security
+curl -H "$auth" -X PATCH -d '{"template": "osv"}' $SAARBAR_URL/v1/settings/articles/sources/debian
+curl -H "$auth" $SAARBAR_URL/v1/settings/articles/sources/export > sources.json
+curl -H "$auth" -X POST --data-binary @sources.json $SAARBAR_URL/v1/settings/articles/sources/import
 curl -H "$auth" -X PUT -d '{"period": "1h", "prefilter": true, "budget_articles": 20, "rate_per_minute": 15}' $SAARBAR_URL/v1/settings/articles
 ```
+
+A source is read by the model or by a template.  A template reads the advisory's own record,
+OSV, CSAF, a CVE record or Microsoft's API, rather than its prose: no model is asked, no token
+spent, and the budget does not bound it.  The settings page lists the sources a template
+reads apart from those the model reads, and each source's menu changes what reads it.  The
+templates are `osv` (Debian's DSA and DLA, GitHub's GHSA), `cve` (the CVE program's list,
+cvefeed), `msrc` (Microsoft's update guide), `redhat-csaf`, `cisa-csaf` (CISA's ICS
+advisories), `ubuntu-usn` and `gentoo-glsa`.  **Take sources from the catalog** offers the
+sources this binary carries, some seventy, advisory feeds marked with their template; **export
+the sources** saves a file that **import a file** takes on another server.
 
 Past a bound, the remaining articles wait, pending, for the next reading, read from their
 page if the feed has moved on; nothing is dropped.  `saarbar_llm_tokens_total` and
