@@ -961,6 +961,13 @@ with the version to upgrade to: for each threat, the least fixed version above t
 installed one, and the greatest of those.  The server holds one organization's
 data, so every traversal stays within it; the scope is recorded for when it does not.
 
+`/graph` opens on the branch its `asset` query parameter names.  Without one, it opens on the
+branch last chosen, else on the first by name, among the watched branches that are not
+disabled and that the threat graph holds.  A branch enters the threat graph at the graph's
+first rebuild after the branch is watched, checked or not: until then the branch menu lists
+it as not in the graph yet, and it cannot be selected there, and `GET /v1/graph?asset=`
+answers 404 with that reason.
+
 `/graph` has a third view, flow, beside paths and network, chosen by the same switch.
 It draws the vulnerabilities of the latest succeeded check of every branch as a Sankey
 diagram, from their ecosystem through their package to their repository.  The page builds

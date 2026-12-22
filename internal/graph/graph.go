@@ -201,6 +201,9 @@ type Store interface {
 	Resolve(ctx context.Context, name string) (string, error)
 	// Counts says how many current nodes and relationships there are, by type.
 	Counts(ctx context.Context) (nodes, edges map[string]int, err error)
+	// Assets returns the branches the graph holds, repository/branch, sorted.  A branch is
+	// added at the first build after it is watched, so one watched since may be missing.
+	Assets(ctx context.Context) ([]string, error)
 	// Last is the last revision applied, zero before any.
 	Last(ctx context.Context) (Stats, error)
 	Close() error

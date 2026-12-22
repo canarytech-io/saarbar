@@ -103,7 +103,7 @@ func (s *Server) notInGraph(r *http.Request, asset string) error {
 			when = fmt.Sprintf(", and the graph was last built %s ago", strings.TrimSuffix(ago.String(), "0s"))
 		}
 	}
-	return notYet{fmt.Sprintf("%s is not in the graph yet: a branch joins it at the build after its first check%s.", asset, when)}
+	return notYet{fmt.Sprintf("%s is not in the graph yet: a branch is added at the first rebuild after it is watched%s.", asset, when)}
 }
 
 func (s *Server) answerGraph(w http.ResponseWriter, r *http.Request, center string, sub graph.Subgraph, err error, began time.Time) {
@@ -158,6 +158,9 @@ func typesOf(raw string, known []string) ([]string, error) {
 type graphView struct {
 	Node  string
 	Asset string
+	// InGraph is the branches the threat graph holds that the reader sees, repository/branch:
+	// the page opens on no other unless its asset query parameter names it.
+	InGraph []string
 	pageHead
 }
 
@@ -165,9 +168,26 @@ type graphView struct {
 // node, drawn and expanded in the browser from what GET /v1/graph answers.
 func (s *Server) handleGraphDashboard(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	view := graphView{Node: q.Get("node"), Asset: q.Get("asset"), pageHead: s.pageHead()}
+	view := graphView{Node: q.Get("node"), Asset: q.Get("asset"), InGraph: []string{}, pageHead: s.pageHead()}
 	if s.Graph == nil {
 		view.Warning = "The threat graph is not built."
+		s.render(w, r, "graph.html", view)
+		return
+	}
+	visible, err := graph.Visibility(s.Store, callerOf(r).scope())
+	if err != nil {
+		s.fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	assets, err := s.Graph.Assets(r.Context())
+	if err != nil {
+		s.fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	for _, a := range assets {
+		if visible == nil || visible("asset:"+a) { // nil when the reader sees everything
+			view.InGraph = append(view.InGraph, a)
+		}
 	}
 	s.render(w, r, "graph.html", view)
 }

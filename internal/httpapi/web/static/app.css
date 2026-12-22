@@ -1697,6 +1697,10 @@ details.about p + p { padding-top: calc(1em - .2rem); }
 
 /* The threat graph explorer. */
 .graph-bar { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; padding: .75rem var(--gutter); font-size: var(--text-md); }
+/* A branch's name, and the note that it is not in the graph yet, can be wider than a phone:
+   the menu shrinks to the bar, and its options are cut rather than the page widened. */
+.graph-bar label:has(#graph-asset) { min-width: 0; max-width: 100%; }
+#graph-asset { min-width: 0; max-width: 100%; text-overflow: ellipsis; }
 .graph-wrap { display: grid; grid-template-columns: 12rem 1fr 24rem; gap: .75rem; padding: 0 var(--gutter) 1.25rem; }
 @media (max-width: 900px) { .graph-wrap { grid-template-columns: 1fr; } }
 /* The paths view takes the room of the filters and the network beside the detail. */

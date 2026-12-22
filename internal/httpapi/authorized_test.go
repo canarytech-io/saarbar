@@ -19,7 +19,6 @@ var openHandlers = map[string]string{
 	"handleAskDashboard":      "an empty page, which asks the API",
 	"handleBuild":             "names the running build",
 	"handleGlossaryDashboard": "a text",
-	"handleGraphDashboard":    "an empty page, which asks the API",
 	"handleLogin":             "is how someone comes to be known",
 	"handleLogout":            "ends the session it is sent with",
 	"handleRoles":             "a role is granted by name, so whoever grants one reads them",

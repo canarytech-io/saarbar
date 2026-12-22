@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -60,7 +61,7 @@ func TestABranchsViewOfTheGraph(t *testing.T) {
 	}
 	// A branch the graph does not hold yet is said so, with when the graph was built.
 	if res, raw := send(t, "GET", ts.URL+"/v1/graph?asset=nobody/main", token, ""); res.StatusCode != http.StatusNotFound ||
-		!strings.Contains(string(raw), "nobody/main is not in the graph yet: a branch joins it at the build after its first check, and the graph was last built 1m ago.") {
+		!strings.Contains(string(raw), "nobody/main is not in the graph yet: a branch is added at the first rebuild after it is watched, and the graph was last built 1m ago.") {
 		t.Errorf("unknown branch = %d %s, want 404 saying why", res.StatusCode, raw)
 	}
 	if res, _ := send(t, "GET", ts.URL+"/v1/graph", token, ""); res.StatusCode != http.StatusBadRequest {
@@ -76,5 +77,70 @@ func TestABranchsViewOfTheGraph(t *testing.T) {
 	if !strings.Contains(string(page), `data-view="flow"`) ||
 		!strings.Contains(string(page), `<script defer src="/static/flow.js"></script>`) {
 		t.Error("explorer without the flow view")
+	}
+}
+
+// /graph renders the branches the threat graph holds, limited to those the reader sees: a
+// branch added after the last rebuild is absent, and a person with a role on one project
+// sees that project's branches only.
+func TestTheExplorerKnowsTheBranchesInTheGraph(t *testing.T) {
+	s, err := store.Open(filepath.Join(t.TempDir(), "db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	shop, err := s.AddProject("shop", "Shop", owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddGrant("viewer", projectAdder, "", shop.ID, owner); err != nil {
+		t.Fatal(err)
+	}
+	branch := func(project int64, repository string) {
+		t.Helper()
+		id, err := s.EnsureRepository(project, repository, "https://git.example.org/"+repository)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.AddBranch(id, "main", nil); err != nil {
+			t.Fatal(err)
+		}
+		b, _ := s.FindBranch(repository, "main")
+		checkWith(t, s, b)
+	}
+	branch(shop.ID, "shop-api")
+	branch(store.Unassigned, "secret-api")
+	g, err := graph.Open(context.Background(), graph.SQLite, "", s.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (&graph.Builder{Store: s, Graph: g}).Build(context.Background(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	branch(shop.ID, "late-api") // added after the build
+
+	who := &signer{store: s}
+	w := settingsWorld{store: s, who: who, ts: who.serve(t, &Server{Store: s, Trigger: &trigger{}, DefaultPeriod: time.Hour,
+		Timezone: "UTC", Owners: []string{owner}, Graph: g, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})}
+	for login, want := range map[string]string{owner: `["secret-api/main","shop-api/main"]`, projectAdder: `["shop-api/main"]`} {
+		res, page := w.send(t, login, "GET", "/graph", "")
+		if res.StatusCode != http.StatusOK || !strings.Contains(string(page), `<script type="application/json" id="graph-assets">`+want+`</script>`) {
+			t.Errorf("explorer for %s = %d, want the graph's branches %s", login, res.StatusCode, want)
+		}
+	}
+
+	// When the branch records or the threat graph's nodes cannot be read, /graph answers 500
+	// rather than render an incomplete branch list.
+	if _, err := s.DB().Exec(`ALTER TABLE branch RENAME TO branch_gone`); err != nil {
+		t.Fatal(err)
+	}
+	if res, _ := w.send(t, projectAdder, "GET", "/graph", ""); res.StatusCode != http.StatusInternalServerError {
+		t.Errorf("explorer without the branches = %d, want 500", res.StatusCode)
+	}
+	if _, err := s.DB().Exec(`DROP TABLE graph_node`); err != nil {
+		t.Fatal(err)
+	}
+	if res, _ := w.send(t, owner, "GET", "/graph", ""); res.StatusCode != http.StatusInternalServerError {
+		t.Errorf("explorer without the graph's nodes = %d, want 500", res.StatusCode)
 	}
 }
