@@ -242,6 +242,24 @@ func (s *SQL) Counts(ctx context.Context) (map[string]int, map[string]int, error
 	return nodes, edges, err
 }
 
+// Assets returns the branches the graph holds, from their current asset nodes.
+func (s *SQL) Assets(ctx context.Context) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, s.q(`SELECT id FROM graph_node WHERE type = ? AND current = 1 ORDER BY id`), NodeAsset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, strings.TrimPrefix(id, "asset:"))
+	}
+	return out, rows.Err()
+}
+
 // ErrNoNode is answered for a name no node has.
 var ErrNoNode = errors.New("no such node in the graph")
 

@@ -335,11 +335,13 @@ version, and the corpus says whether it reads better.
 
 ## Threat graph
 
-**graph** on the dashboard opens on a branch, chosen at the top: the packages it installs
-that threats affect, those threats, sized by severity and ringed red when known exploited,
-and beside them its affected packages, the exploited first, then the worst: how many
-threats each brings, the worst of them and the version to upgrade to.  A package listed
-shows its threats; `GET /v1/graph?asset=repository/branch` answers the same.
+**graph** on the dashboard opens on a branch, chosen at the top, the one you last chose: the
+packages it installs that threats affect, those threats, sized by severity and ringed red when
+known exploited, and beside them its affected packages, the exploited first, then the worst:
+how many threats each brings, the worst of them and the version to upgrade to.  A package
+listed shows its threats; `GET /v1/graph?asset=repository/branch` answers the same.  A branch
+is added to the graph at the first rebuild after it is watched; until then the menu lists it
+as not in the graph yet.
 
 A branch is drawn as **paths** at first: the branch, its affected packages, their threats
 and the upgrades that fix them, in four columns, a package level with its threats and an

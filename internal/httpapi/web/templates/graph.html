@@ -1,4 +1,5 @@
 {{template "head" page "threat graph" .Timezone .Warning}}
+<script type="application/json" id="graph-assets">{{.InGraph}}</script>
 <form class="graph-bar" id="graph-form">
   {{/* What the page draws comes first, so that it stays where it is when the flow view hides
      the fields after it. */}}

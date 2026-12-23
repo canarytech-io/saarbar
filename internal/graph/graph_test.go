@@ -107,6 +107,9 @@ func contract(t *testing.T, s Store) {
 	if err != nil || nodeCounts[NodeIdentifier] != 2 || edgeCounts[HasIdentifier] != 2 || edgeCounts[ReportedIn] != 0 {
 		t.Errorf("counts = %v %v (%v)", nodeCounts, edgeCounts, err)
 	}
+	if assets, err := s.Assets(ctx); err != nil || !slices.Equal(assets, []string{"shop/main"}) {
+		t.Errorf("assets = %v (%v), want shop/main alone", assets, err)
+	}
 	if last, err := s.Last(ctx); err != nil || last.Revision != st.Revision || last.Superseded != 3 {
 		t.Errorf("last = %+v (%v)", last, err)
 	}

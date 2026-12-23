@@ -1,6 +1,5 @@
 // A machine whose SBOM lists its kernel says, above its findings, that the kernel was left
-// out of the scan: nothing found on it is not nothing there.  The subjects made here come
-// after the seeded one by name: the graph page opens on the first, which has to be in the graph.
+// out of the scan: nothing found on it is not nothing there.
 import {test, expect} from "@playwright/test";
 import {consoleErrors} from "./helpers.mjs";
 

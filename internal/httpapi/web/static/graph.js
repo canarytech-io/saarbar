@@ -95,7 +95,11 @@
   }
 
   // The branches of the reader's projects that the server watches, to choose from; the one
-  // named in the address, or the last chosen, or the first.
+  // named by the asset query parameter, or the last chosen, or the first.  A branch enters the
+  // threat graph at the graph's first rebuild after the branch is watched.  Until then the
+  // branch is listed but cannot be selected, and the page opens on it only when the asset
+  // parameter names it; GET /v1/graph then answers 404 with the reason.
+  const inGraph = new Set(JSON.parse(document.getElementById('graph-assets').textContent));
   async function branches() {
     let assets = [];
     try {
@@ -105,10 +109,19 @@
           .map((s) => s.branch.repository + '/' + s.branch.branch).sort();
       }
     } catch (e) { /* the server is unreachable */ }
-    assetBox.replaceChildren(...assets.map((a) => { const o = html('option', a); o.value = a; return o; }));
+    assetBox.replaceChildren(...assets.map((a) => {
+      const o = html('option', inGraph.has(a) ? a : a + ' (not in the graph yet)');
+      o.value = a;
+      o.disabled = !inGraph.has(a);
+      return o;
+    }));
+    const named = assetBox.dataset.asset;
+    if (named && assets.includes(named)) return named;
     let remembered = '';
     try { remembered = localStorage.getItem('saarbar.graph.asset') || ''; } catch (e) { /* no storage */ }
-    return [assetBox.dataset.asset, remembered, assets[0]].find((a) => a && assets.includes(a));
+    // The threat graph keeps a branch disabled since its last rebuild, which the menu does not
+    // list: the branch is opened only when it is in both.
+    return [remembered, ...assets].find((a) => a && assets.includes(a) && inGraph.has(a));
   }
   function showBranch(asset) {
     branch = asset;
